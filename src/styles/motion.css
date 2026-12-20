@@ -1,0 +1,25 @@
+/*
+ * KAY Music — D2 Motion Layer
+ *
+ * Centralized duration/easing tokens. Existing reduced-motion rules stay in
+ * App.css in D2 so their selectors and behavior remain unchanged.
+ * D3+ may add shared motion presets here; no new animations are introduced.
+ */
+
+:root {
+  --duration-instant: 90ms;
+  --duration-fast: 140ms;
+  --duration-quick: 160ms;
+  --duration-base: 180ms;
+  --duration-enter: 240ms;
+  --duration-emphasis: 380ms;
+  --duration-slow: 480ms;
+  --duration-layer: 560ms;
+  --duration-layer-slow: 620ms;
+  --duration-skeleton: 1800ms;
+  --duration-pulse: 2200ms;
+
+  --ease-standard: ease;
+  --ease-emphasized: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-linear: linear;
+}

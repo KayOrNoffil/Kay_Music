@@ -1,0 +1,287 @@
+/*
+ * KAY Music — D2/D3 Semantic Theme Tokens
+ *
+ * Dark theme keeps the KAY baseline palette; Light theme is an independent
+ * neutral-light token set (not an inversion). Components consume semantic
+ * names only, so switching [data-theme] does not duplicate component styles.
+ * Accent color tokens are overridden at runtime by src/ui/theme-engine.ts.
+ */
+
+:root,
+[data-theme="dark"] {
+  /* ---------- Backgrounds ---------- */
+  --color-bg-primary: var(--kay-color-ink-950);
+  --color-bg-secondary: var(--kay-color-ink-900);
+  --color-bg-elevated: var(--kay-color-ink-850);
+
+  /* ---------- Surfaces ---------- */
+  --color-surface-primary: rgba(18, 13, 30, 0.5);
+  --color-surface-secondary: rgba(23, 18, 38, 0.7);
+  --color-surface-solid: var(--kay-color-ink-800);
+  --color-surface-popover: rgba(18, 13, 30, 0.97);
+  --color-surface-popover-strong: rgba(18, 13, 30, 0.96);
+  --color-surface-modal: rgba(18, 13, 30, 0.98);
+  --color-surface-dock: rgba(9, 6, 17, 0.72);
+  --color-surface-input: rgba(9, 6, 17, 0.7);
+  --color-surface-control: rgba(23, 18, 38, 0.6);
+  --color-surface-empty: rgba(18, 13, 30, 0.35);
+  --color-surface-status: rgba(9, 6, 17, 0.38);
+  --color-surface-toast: rgba(18, 13, 30, 0.92);
+  --color-surface-drop: rgba(13, 8, 25, 0.78);
+  --color-panel-top: rgba(7, 5, 13, 0.55);
+  --color-panel-bottom: rgba(7, 5, 13, 0.86);
+  --color-overlay: rgba(4, 2, 9, 0.6);
+  --color-overlay-strong: rgba(4, 3, 8, 0.68);
+
+  /* ---------- Text ---------- */
+  --color-text-primary: var(--kay-color-violet-50);
+  --color-text-strong: var(--kay-color-violet-100);
+  --color-text-secondary: rgba(221, 214, 254, 0.72);
+  --color-text-body: rgba(237, 233, 254, 0.86);
+  --color-text-soft: rgba(221, 214, 254, 0.62);
+  --color-text-muted: rgba(221, 214, 254, 0.5);
+  --color-text-dim: rgba(221, 214, 254, 0.44);
+  --color-text-subtle: rgba(221, 214, 254, 0.3);
+
+  /* ---------- Info / status accents ---------- */
+  --color-info-text: rgba(125, 211, 252, 0.75);
+  --color-info-text-hover: #bae6fd;
+  --color-info-soft: rgba(125, 211, 252, 0.1);
+
+  /* ---------- Accent (default KAY purple; runtime overrides in D3) ---------- */
+  --color-accent: var(--kay-color-violet-400);
+  --color-accent-hover: var(--kay-color-violet-300);
+  --color-accent-strong: var(--kay-color-violet-300);
+  --color-accent-deep: #6d28d9;
+  --color-accent-contrast: #0b0714;
+  --color-accent-ice: var(--kay-color-ice-300);
+  --color-accent-pink: var(--kay-color-pink-300);
+  --color-accent-subtle: rgba(167, 139, 250, 0.08);
+  --color-accent-soft: rgba(167, 139, 250, 0.12);
+  --color-accent-muted: rgba(167, 139, 250, 0.14);
+  --color-accent-active: rgba(167, 139, 250, 0.2);
+  --color-accent-border: rgba(167, 139, 250, 0.28);
+  --color-accent-fill-1: rgba(167, 139, 250, 0.32);
+  --color-accent-fill-2: rgba(109, 40, 217, 0.3);
+  --color-accent-glow: rgba(167, 139, 250, 0.55);
+  --color-accent-shadow: rgba(167, 139, 250, 0.26);
+  --color-accent-placeholder: rgba(167, 139, 250, 0.3);
+  --color-now-playing: rgba(167, 139, 250, 0.9);
+
+  /* ---------- Borders & separators ---------- */
+  --color-border-hairline: rgba(196, 181, 253, 0.08);
+  --color-border-faint: rgba(196, 181, 253, 0.12);
+  --color-border-subtle: rgba(196, 181, 253, 0.14);
+  --color-border-default: rgba(196, 181, 253, 0.18);
+  --color-border-strong: rgba(196, 181, 253, 0.24);
+  --color-separator: rgba(196, 181, 253, 0.06);
+  --color-track: rgba(221, 214, 254, 0.1);
+  --color-scrollbar: rgba(167, 139, 250, 0.35);
+
+  /* ---------- Semantic status ---------- */
+  --color-danger: var(--kay-color-rose-200);
+  --color-danger-text: rgba(252, 165, 165, 0.85);
+  --color-danger-soft: rgba(252, 165, 165, 0.3);
+  --color-danger-border: rgba(251, 113, 133, 0.28);
+  --color-danger-surface: rgba(46, 10, 22, 0.82);
+  --color-danger-contrast: #ffffff;
+  --color-focus: rgba(125, 211, 252, 0.8);
+
+  /* ---------- Atmosphere ---------- */
+  --color-app-glow-1: rgba(139, 92, 246, 0.12);
+  --color-app-glow-2: rgba(56, 189, 248, 0.08);
+  --color-app-sheen: rgba(255, 255, 255, 0.025);
+  --color-canvas-opacity: 1;
+  --color-grain-opacity: 0.11;
+  --color-control-bg: transparent;
+  --color-control-border: rgba(196, 181, 253, 0.12);
+  --color-dock-border: rgba(196, 181, 253, 0.14);
+  --shadow-card: none;
+
+  /* ---------- Visual layers (Canvas / Visualizer / KINETIC) ---------- */
+  --visual-bg-top: #07050d;
+  --visual-bg-mid: #0d0819;
+  --visual-bg-bottom: #040308;
+  --visual-glow-1: rgba(167, 139, 250, 0.3);
+  --visual-glow-2: rgba(139, 92, 246, 0.16);
+  --visual-glow-3: rgba(56, 189, 248, 0.06);
+  --visual-vignette-mid: rgba(0, 0, 0, 0.08);
+  --visual-vignette-edge: rgba(0, 0, 0, 0.72);
+  --visual-particle: rgba(216, 204, 255, 0.8);
+  --visual-grid-primary: rgba(125, 211, 252, 0.9);
+  --visual-grid-secondary: rgba(196, 181, 253, 0.9);
+  --visual-ring: rgba(216, 204, 255, 0.8);
+  --visual-core: rgba(20, 12, 38, 0.92);
+  --visual-core-ring: rgba(237, 233, 254, 0.8);
+  --visual-wave: rgba(216, 204, 255, 0.85);
+  --visual-lyrics-grid-primary: rgba(125, 211, 252, 0.7);
+  --visual-lyrics-grid-secondary: rgba(196, 181, 253, 0.7);
+  --visual-lyrics-arc: rgba(216, 204, 255, 0.8);
+  --visual-lyrics-status-idle: rgba(240, 171, 252, 0.8);
+  --visual-lyrics-status-searching: rgba(251, 191, 36, 0.82);
+  --visual-lyrics-status-found: rgba(134, 239, 172, 0.82);
+  --visual-lyrics-status-not-found: rgba(248, 113, 113, 0.82);
+  --visual-lyrics-status-instrumental: rgba(251, 146, 60, 0.82);
+  --visual-lyrics-status-offline: rgba(148, 163, 184, 0.72);
+  --visual-lyrics-status-error: rgba(248, 113, 113, 0.9);
+  --visual-kinetic-background: var(--color-bg-primary);
+  --visual-kinetic-surface: var(--color-bg-elevated);
+  --visual-kinetic-background-bottom: var(--color-bg-secondary);
+  --visual-kinetic-text: var(--color-text-primary);
+  --visual-kinetic-muted-text: var(--color-text-secondary);
+  --visual-kinetic-tint: var(--color-accent);
+  --visual-kinetic-accent-text: var(--color-accent);
+  --visual-kinetic-glow: var(--color-accent-shadow);
+  --visual-kinetic-vignette-mid: rgba(0, 0, 0, 0.12);
+  --visual-kinetic-vignette-edge: rgba(0, 0, 0, 0.68);
+  --visual-kinetic-phrase-shadow-core: rgba(0, 0, 0, 0.3);
+  --visual-kinetic-phrase-shadow-mid: rgba(0, 0, 0, 0.12);
+  --visual-kinetic-light-composite: screen;
+  --visual-kinetic-glow-composite: screen;
+  --visual-kinetic-light-core-alpha: 0.26;
+  --visual-kinetic-light-mid-alpha: 0.11;
+  --visual-kinetic-word-glow-scale: 1;
+}
+
+[data-theme="light"] {
+  /* ---------- Backgrounds (neutral light, not pure white) ---------- */
+  --color-bg-primary: #f1eef7;
+  --color-bg-secondary: #e7e2f0;
+  --color-bg-elevated: #fdfcff;
+
+  /* ---------- Surfaces ---------- */
+  --color-surface-primary: #ffffff;
+  --color-surface-secondary: #f7f5fb;
+  --color-surface-solid: #ffffff;
+  --color-surface-popover: #ffffff;
+  --color-surface-popover-strong: #ffffff;
+  --color-surface-modal: #ffffff;
+  --color-surface-dock: #ffffff;
+  --color-surface-input: #ffffff;
+  --color-surface-control: #f5f2fb;
+  --color-surface-empty: #f9f7fc;
+  --color-surface-status: #ffffff;
+  --color-surface-toast: #ffffff;
+  --color-surface-drop: #ffffff;
+  --color-panel-top: rgba(241, 238, 247, 0.94);
+  --color-panel-bottom: #f1eef7;
+  --color-overlay: rgba(31, 26, 46, 0.4);
+  --color-overlay-strong: rgba(31, 26, 46, 0.48);
+
+  /* ---------- Text ---------- */
+  --color-text-primary: #1b1628;
+  --color-text-strong: #221c33;
+  --color-text-body: #332d45;
+  --color-text-secondary: #443d57;
+  --color-text-soft: #4f4863;
+  --color-text-muted: #59526d;
+  --color-text-dim: #625b77;
+  --color-text-subtle: #69627d;
+
+  /* ---------- Info / status accents ---------- */
+  --color-info-text: #0b6e99;
+  --color-info-text-hover: #075985;
+  --color-info-soft: rgba(14, 116, 144, 0.12);
+
+  /* ---------- Accent (default KAY purple; runtime overrides in D3) ---------- */
+  --color-accent: var(--kay-color-violet-400);
+  --color-accent-hover: #6a57a2;
+  --color-accent-strong: #7561af;
+  --color-accent-deep: #6d28d9;
+  --color-accent-contrast: #0b0714;
+  --color-accent-ice: #0b6e99;
+  --color-accent-pink: #a8328a;
+  --color-accent-subtle: rgba(167, 139, 250, 0.12);
+  --color-accent-soft: rgba(167, 139, 250, 0.18);
+  --color-accent-muted: rgba(167, 139, 250, 0.24);
+  --color-accent-active: rgba(167, 139, 250, 0.32);
+  --color-accent-border: rgba(167, 139, 250, 0.55);
+  --color-accent-fill-1: rgba(167, 139, 250, 0.28);
+  --color-accent-fill-2: rgba(109, 40, 217, 0.24);
+  --color-accent-glow: rgba(167, 139, 250, 0.3);
+  --color-accent-shadow: rgba(167, 139, 250, 0.18);
+  --color-accent-placeholder: rgba(167, 139, 250, 0.45);
+  --color-now-playing: rgba(117, 97, 175, 0.95);
+
+  /* ---------- Borders & separators ---------- */
+  --color-border-hairline: rgba(60, 48, 92, 0.12);
+  --color-border-faint: rgba(60, 48, 92, 0.16);
+  --color-border-subtle: rgba(60, 48, 92, 0.2);
+  --color-border-default: rgba(60, 48, 92, 0.28);
+  --color-border-strong: rgba(60, 48, 92, 0.38);
+  --color-separator: rgba(60, 48, 92, 0.1);
+  --color-track: rgba(37, 31, 58, 0.22);
+  --color-scrollbar: rgba(90, 76, 130, 0.45);
+
+  /* ---------- Semantic status ---------- */
+  --color-danger: #a51d14;
+  --color-danger-text: #961a12;
+  --color-danger-soft: rgba(180, 35, 24, 0.12);
+  --color-danger-border: rgba(180, 35, 24, 0.36);
+  --color-danger-surface: #fff5f4;
+  --color-danger-contrast: #ffffff;
+  --color-focus: #2563eb;
+
+  /* ---------- Atmosphere ---------- */
+  --color-app-glow-1: rgba(139, 92, 246, 0.12);
+  --color-app-glow-2: rgba(56, 189, 248, 0.08);
+  --color-app-sheen: rgba(255, 255, 255, 0.45);
+  --color-canvas-opacity: 1;
+  --color-grain-opacity: 0.025;
+  --color-control-bg: #f5f2fa;
+  --color-control-border: rgba(60, 48, 92, 0.22);
+  --color-dock-border: rgba(60, 48, 92, 0.26);
+
+  /* ---------- Elevation (soft, natural light shadows) ---------- */
+  --shadow-sm: 0 6px 18px rgba(40, 30, 70, 0.1);
+  --shadow-md: 0 8px 24px rgba(40, 30, 70, 0.12);
+  --shadow-lg: 0 12px 32px rgba(40, 30, 70, 0.14);
+  --shadow-popover: 0 14px 38px rgba(40, 30, 70, 0.16);
+  --shadow-modal: 0 24px 64px rgba(40, 30, 70, 0.2);
+  --shadow-dock: 0 16px 40px rgba(40, 30, 70, 0.16), 0 2px 6px rgba(40, 30, 70, 0.08);
+  --shadow-card: 0 1px 2px rgba(40, 30, 70, 0.04), 0 8px 22px rgba(40, 30, 70, 0.06);
+
+  /* ---------- Visual layers (Canvas / Visualizer / KINETIC) ---------- */
+  --visual-bg-top: #fbf9ff;
+  --visual-bg-mid: #f2eef9;
+  --visual-bg-bottom: #e7e0f2;
+  --visual-glow-1: rgba(139, 92, 246, 0.18);
+  --visual-glow-2: rgba(56, 189, 248, 0.14);
+  --visual-glow-3: rgba(240, 171, 252, 0.12);
+  --visual-vignette-mid: rgba(60, 48, 92, 0.03);
+  --visual-vignette-edge: rgba(60, 48, 92, 0.12);
+  --visual-particle: rgba(103, 84, 155, 0.55);
+  --visual-grid-primary: rgba(11, 110, 153, 0.55);
+  --visual-grid-secondary: rgba(117, 97, 175, 0.55);
+  --visual-ring: rgba(103, 84, 155, 0.55);
+  --visual-core: rgba(255, 255, 255, 0.92);
+  --visual-core-ring: rgba(60, 48, 92, 0.5);
+  --visual-wave: rgba(103, 84, 155, 0.72);
+  --visual-lyrics-grid-primary: rgba(11, 110, 153, 0.4);
+  --visual-lyrics-grid-secondary: rgba(117, 97, 175, 0.4);
+  --visual-lyrics-arc: rgba(103, 84, 155, 0.5);
+  --visual-lyrics-status-idle: rgba(168, 50, 138, 0.9);
+  --visual-lyrics-status-searching: rgba(180, 83, 9, 0.9);
+  --visual-lyrics-status-found: rgba(21, 128, 61, 0.9);
+  --visual-lyrics-status-not-found: rgba(180, 35, 24, 0.9);
+  --visual-lyrics-status-instrumental: rgba(194, 65, 12, 0.9);
+  --visual-lyrics-status-offline: rgba(71, 85, 105, 0.85);
+  --visual-lyrics-status-error: rgba(180, 35, 24, 0.95);
+  --visual-kinetic-background: #f4f0fa;
+  --visual-kinetic-surface: #fdfcff;
+  --visual-kinetic-background-bottom: #e9e2f3;
+  --visual-kinetic-text: #1b1628;
+  --visual-kinetic-muted-text: #443d57;
+  --visual-kinetic-tint: var(--color-accent-strong);
+  --visual-kinetic-accent-text: var(--color-accent-strong);
+  --visual-kinetic-glow: var(--color-accent-shadow);
+  --visual-kinetic-vignette-mid: rgba(60, 48, 92, 0.04);
+  --visual-kinetic-vignette-edge: rgba(60, 48, 92, 0.16);
+  --visual-kinetic-phrase-shadow-core: rgba(255, 255, 255, 0.55);
+  --visual-kinetic-phrase-shadow-mid: rgba(255, 255, 255, 0.22);
+  --visual-kinetic-light-composite: source-over;
+  --visual-kinetic-glow-composite: source-over;
+  --visual-kinetic-light-core-alpha: 0.2;
+  --visual-kinetic-light-mid-alpha: 0.08;
+  --visual-kinetic-word-glow-scale: 0.45;
+}

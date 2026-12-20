@@ -1,0 +1,226 @@
+{
+  "stage": "Stage 2 dry-run",
+  "timestamp_utc": "2026-12-06T06:01:53.192353+00:00",
+  "work_copy": "/home/kay/projects/kay-spike/kay-visual-spike-stage2-work",
+  "test_name": "audio_pipeline::tests::dry_run_decodes_fixture_without_real_audio",
+  "command": "CARGO_NET_OFFLINE=true cargo test --lib audio_pipeline::tests::dry_run_decodes_fixture_without_real_audio -- --exact --nocapture",
+  "test_result": "ok. 1 passed; 0 failed; 0 ignored; 0 measured; 22 filtered out; finished in 0.15s",
+  "actual_pipeline_runs": 1,
+  "fixture": {
+    "path": "/home/kay/projects/kay-spike/kay-visual-spike-stage2-work/fixtures/tone-10s.wav",
+    "codec": "pcm_s16le",
+    "sample_width_bytes": 2,
+    "sample_rate_hz": 48000,
+    "channels": 2,
+    "frames": 480000,
+    "samples": 960000,
+    "pcm_bytes": 1920000,
+    "duration_seconds": 10.0,
+    "peak": 0.079986572265625,
+    "rms": 0.05655380518802002,
+    "expected_pipeline_f32_bytes": 3840000,
+    "expected_pipeline_samples": 960000,
+    "sha256": "dcafe43a3cacb15341ee18dabc95fe4f250ef72c6ae92684aaad44aa5ae10fd5",
+    "sha256_expected": "dcafe43a3cacb15341ee18dabc95fe4f250ef72c6ae92684aaad44aa5ae10fd5"
+  },
+  "pipeline": {
+    "sinks": [
+      "fakesink name=audio_sink",
+      "appsink name=pcm_sink"
+    ],
+    "real_audio_sinks": [],
+    "gstreamer_version": "GStreamer 1.28.7",
+    "pipeline_description": "filesrc name=source ! wavparse ! audioconvert ! audioresample ! audio/x-raw,format=F32LE,layout=interleaved,rate=48000,channels=2 ! tee name=t t. ! queue ! fakesink name=audio_sink sync=false t. ! queue ! appsink name=pcm_sink caps=audio/x-raw,format=F32LE,layout=interleaved,rate=48000,channels=2 sync=false max-buffers=16 leaky-type=none wait-on-eos=true",
+    "caps": "audio/x-raw, rate=(int)48000, format=(string)F32LE, channels=(int)2, layout=(string)interleaved, channel-mask=(bitmask)0x0000000000000003",
+    "caps_valid": true
+  },
+  "lifecycle": {
+    "eos": true,
+    "state_null": true,
+    "bus_errors": [],
+    "bus_warnings": [],
+    "tap_fatal_error": null
+  },
+  "metrics": {
+    "assembly": {
+      "blocks": 600,
+      "buffers": 250,
+      "discarded_frames_on_reset": 0,
+      "discontinuity_partials": 0,
+      "discontinuity_resets": 1,
+      "final_partial_frames": 0,
+      "frames_in_blocks": 480000,
+      "full_blocks": 600,
+      "input_frames": 480000,
+      "invalid_frames": 0,
+      "manual_resets": 0,
+      "max_peak": 0.079986572265625,
+      "max_rms": 0.056833527982234955,
+      "partial_blocks": 0
+    },
+    "blocks_len": 600,
+    "bus_errors": [],
+    "bus_warnings": [],
+    "caps": "audio/x-raw, rate=(int)48000, format=(string)F32LE, channels=(int)2, layout=(string)interleaved, channel-mask=(bitmask)0x0000000000000003",
+    "caps_valid": true,
+    "capture": {
+      "buffers": 250,
+      "bytes": 3840000,
+      "frames": 480000,
+      "non_finite_samples": 0,
+      "samples": 960000
+    },
+    "eos": true,
+    "first_block": {
+      "end_pts_ns": 16666666,
+      "flush_reason": "None",
+      "frames": 800,
+      "invalid_frames": 0,
+      "partial": false,
+      "peak": 0.06487905979156494,
+      "raw_peak": 0.079986572265625,
+      "raw_rms": 0.05684507638216019,
+      "rms": 0.046108428388834,
+      "sequence": 0,
+      "start_pts_ns": 0,
+      "valid_frames": 800
+    },
+    "gstreamer_version": "GStreamer 1.28.7",
+    "last_block": {
+      "end_pts_ns": 9999999600,
+      "flush_reason": "None",
+      "frames": 800,
+      "invalid_frames": 0,
+      "partial": false,
+      "peak": 0.079986572265625,
+      "raw_peak": 0.079986572265625,
+      "raw_rms": 0.05679228901863098,
+      "rms": 0.056783925741910934,
+      "sequence": 599,
+      "start_pts_ns": 9983332934,
+      "valid_frames": 800
+    },
+    "perf": {
+      "first_buffer_ms": 8.14133,
+      "wall_ms": 108.381669
+    },
+    "pipeline_description": "filesrc name=source ! wavparse ! audioconvert ! audioresample ! audio/x-raw,format=F32LE,layout=interleaved,rate=48000,channels=2 ! tee name=t t. ! queue ! fakesink name=audio_sink sync=false t. ! queue ! appsink name=pcm_sink caps=audio/x-raw,format=F32LE,layout=interleaved,rate=48000,channels=2 sync=false max-buffers=16 leaky-type=none wait-on-eos=true",
+    "sink": {
+      "drop_out_of_segment_enabled": true,
+      "dropped": 0
+    },
+    "state_null": true,
+    "tap_fatal_error": null,
+    "timeline": {
+      "buffers": 250,
+      "continuity_checked": 249,
+      "continuity_unchecked": 0,
+      "discont_flags": 1,
+      "duration_mismatches": 0,
+      "end_checked": true,
+      "end_error_ns": 0,
+      "expected_end_ns": 10000000000,
+      "first_pts_ns": 0,
+      "last_buffer_duration_ns": 40000000,
+      "last_buffer_end_ns": 10000000000,
+      "last_buffer_pts_ns": 9960000000,
+      "max_continuity_error_ns": 0,
+      "missing_duration": 0,
+      "missing_pts": 0,
+      "non_monotonic": 0,
+      "pts_discontinuities": 0
+    }
+  },
+  "fixture_comparison": {
+    "frames_match": true,
+    "samples_match": true,
+    "duration_match_ns": true,
+    "peak_match": true,
+    "fixture_peak": 0.079986572265625,
+    "pipeline_max_peak": 0.079986572265625,
+    "fixture_rms": 0.05655380518802002,
+    "pipeline_max_rms": 0.056833527982234955,
+    "note": "Pipeline max RMS is per-block maximum with smoothing; fixture RMS is whole-file RMS."
+  },
+  "acceptance": {
+    "eos_reached": true,
+    "pcm_buffers_positive": true,
+    "pcm_frames_480000": true,
+    "pcm_samples_960000": true,
+    "pcm_bytes_3840000": true,
+    "caps_valid": true,
+    "format_f32le": true,
+    "sample_rate_48000": true,
+    "channels_2": true,
+    "pts_first_zero": true,
+    "continuity_checked_positive": true,
+    "pts_discontinuities_zero": true,
+    "non_monotonic_zero": true,
+    "duration_mismatches_zero": true,
+    "end_checked": true,
+    "end_error_zero": true,
+    "last_buffer_end_10s": true,
+    "dropped_buffers_zero": true,
+    "rms_positive": true,
+    "peak_matches_fixture": true,
+    "invalid_frames_zero": true,
+    "non_finite_samples_zero": true,
+    "state_null": true,
+    "bus_errors_empty": true,
+    "bus_warnings_empty": true,
+    "tap_fatal_error_none": true,
+    "blocks_600": true,
+    "full_blocks_600": true,
+    "partial_blocks_zero": true,
+    "frames_in_blocks_480000": true,
+    "test_passed": true
+  },
+  "acceptance_all_pass": true,
+  "source_changes_from_original": [
+    {
+      "path": "src-tauri/src/audio_pipeline.rs",
+      "sha256_original": "a45f1040f4d4e8d27a5598e64c8eac116873cef1de900dbbca0c4682be79786a",
+      "sha256_current": "0705d1f7ca1b36e9b061cc4d6116189c80af59262f5d25341d5911ff7dbd0946"
+    },
+    {
+      "path": "src-tauri/src/audio_ring.rs",
+      "sha256_original": "efe6aa65c66222a898b22c48ccce4252401f1072bc5155b9fce411893b5fa2de",
+      "sha256_current": "cd527ceef25bb326e12866fea3d42b829991cf3407e15fd285561e8517130231"
+    },
+    {
+      "path": "src-tauri/src/audio_tap.rs",
+      "sha256_original": "5d5f244c4e6e7962b6406f719c00c4595deda7d96af8d70d49b01e857261f463",
+      "sha256_current": "154645f1b712cb5f3e07ff14897cd3cf4585c929e447447c3cdff2a2d7a5d9db"
+    }
+  ],
+  "temporary_instrumentation": {
+    "path": "src-tauri/src/audio_pipeline.rs",
+    "pre_instrumentation_sha256": "0705d1f7ca1b36e9b061cc4d6116189c80af59262f5d25341d5911ff7dbd0946",
+    "instrumented_sha256": "8d3f8e1f074df0a0a02f21473134ca53b0df130aa1ce004f951927f3fd0b80fe",
+    "restored_sha256": "0705d1f7ca1b36e9b061cc4d6116189c80af59262f5d25341d5911ff7dbd0946",
+    "restored": true
+  },
+  "safety": {
+    "real_audio_output": false,
+    "pulsesink_used": false,
+    "pipewiresink_used": false,
+    "autoaudiosink_used": false,
+    "tauri_started": false,
+    "stage3_started": false,
+    "network_used": false,
+    "packages_installed": false
+  },
+  "unchanged": {
+    "original_kay_visual_spike": true,
+    "step2": true,
+    "step3": true,
+    "main_workspace": true,
+    "backup": true
+  },
+  "logs": {
+    "test_log": "/home/kay/projects/kay-spike/kay-visual-spike-stage2-work/checks/stage2-dry-run.log",
+    "preflight_log": "/home/kay/projects/kay-spike/kay-visual-spike-stage2-work/checks/stage2-preflight.log",
+    "fixture_analysis": "/home/kay/projects/kay-spike/kay-visual-spike-stage2-work/checks/fixture-analysis.json",
+    "json_report": "/home/kay/projects/kay-spike/kay-visual-spike-stage2-work/checks/stage2-dry-run.json"
+  }
+}

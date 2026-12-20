@@ -1,0 +1,537 @@
+/* D5 — Main Shell layout (Sidebar + Topbar + Main Content + Player + Queue). */
+
+.app.app-shell-root {
+  --shell-sidebar-width: 232px;
+  --shell-topbar-height: 64px;
+}
+
+.app.app-shell-root[data-sidebar="collapsed"] {
+  --shell-sidebar-width: 72px;
+}
+
+.app-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* ---------- Sidebar ---------- */
+
+.shell-sidebar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: var(--shell-sidebar-width);
+  padding: 18px 12px 16px;
+  border-right: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-dock);
+  backdrop-filter: blur(var(--blur-dock));
+  overflow: hidden;
+  transition: width var(--duration-base) var(--ease-standard);
+}
+
+.sidebar-brand {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 4px 10px;
+  color: var(--color-text-strong);
+  user-select: none;
+  white-space: nowrap;
+}
+
+[data-sidebar="collapsed"] .sidebar-brand {
+  justify-content: center;
+  padding: 4px 0;
+}
+
+[data-sidebar="collapsed"] .sidebar-brand .brand-word {
+  display: none;
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.sidebar-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.sidebar-footer {
+  margin-top: auto;
+  flex-shrink: 0;
+}
+
+.sidebar-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.02em;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    color var(--duration-quick) var(--ease-standard),
+    background var(--duration-quick) var(--ease-standard),
+    border-color var(--duration-quick) var(--ease-standard);
+}
+
+.sidebar-item svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sidebar-item:hover {
+  color: var(--color-text-strong);
+  background: var(--color-accent-subtle);
+}
+
+.sidebar-item:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.sidebar-item.active {
+  border-color: var(--color-accent-border);
+  background: var(--color-accent-active);
+  color: var(--color-accent-strong);
+}
+
+.sidebar-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-collapse {
+  color: var(--color-text-muted);
+}
+
+[data-sidebar="collapsed"] .shell-sidebar .sidebar-item {
+  justify-content: center;
+  padding: 0;
+}
+
+[data-sidebar="collapsed"] .shell-sidebar .sidebar-label {
+  display: none;
+}
+
+.shell-sidebar .kay-tooltip-trigger {
+  display: contents;
+}
+
+/* ---------- Main column ---------- */
+
+.shell-main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  margin-left: var(--shell-sidebar-width);
+  z-index: 1;
+  transition: margin-left var(--duration-base) var(--ease-standard);
+}
+
+.app-shell .visual-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  opacity: var(--color-canvas-opacity);
+}
+
+.shell-topbar {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: var(--shell-topbar-height);
+  flex: 0 0 var(--shell-topbar-height);
+  padding: 0 24px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-panel-top);
+  backdrop-filter: blur(var(--blur-panel));
+}
+
+.shell-topbar-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.shell-topbar-eyebrow {
+  margin: 0;
+  color: var(--color-text-subtle);
+  font-size: var(--font-size-3xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.2em;
+  line-height: 1.2;
+}
+
+.shell-topbar-titles {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.shell-topbar-titles h1 {
+  margin: 0;
+  color: var(--color-text-strong);
+  font-size: 16px;
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.shell-topbar-subtitle {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.shell-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--color-control-border);
+  border-radius: 10px;
+  background: var(--color-control-bg);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition:
+    color var(--duration-quick) var(--ease-standard),
+    background var(--duration-quick) var(--ease-standard),
+    border-color var(--duration-quick) var(--ease-standard);
+}
+
+.shell-icon-button svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.shell-icon-button:hover {
+  border-color: var(--color-border-strong);
+  background: var(--color-accent-subtle);
+  color: var(--color-text-strong);
+}
+
+.shell-icon-button.active {
+  border-color: var(--color-accent-border);
+  background: var(--color-accent-active);
+  color: var(--color-accent-strong);
+}
+
+.app-shell .stage {
+  position: relative;
+  inset: auto;
+  z-index: 5;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-shell .mode-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.app-shell .player-layer {
+  padding: 0 40px 118px;
+}
+
+.app-shell .lyrics-layer {
+  padding: 18px 4vw 112px;
+}
+
+.app-shell .library-layer {
+  padding: 22px 28px 112px;
+}
+
+.app-shell .settings-layer {
+  padding: 22px 28px 112px;
+}
+
+.app-shell .settings-inner {
+  width: min(860px, 100%);
+}
+
+.app-shell .kinetic-chrome {
+  bottom: 112px;
+  left: 28px;
+}
+
+.kinetic-chrome-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  pointer-events: auto;
+}
+
+.kinetic-chrome-action {
+  width: 30px;
+  height: 30px;
+}
+
+/* ---------- Persistent Playback Bar ---------- */
+
+.app-shell .dock {
+  position: fixed;
+  left: calc(var(--shell-sidebar-width) + 16px);
+  right: 16px;
+  bottom: 14px;
+  z-index: 40;
+  width: auto;
+  max-width: none;
+  transform: none;
+  transition: left var(--duration-base) var(--ease-standard);
+}
+
+/* ---------- Queue Panel ---------- */
+
+.queue-panel {
+  position: fixed;
+  top: var(--shell-topbar-height);
+  right: 0;
+  bottom: 92px;
+  z-index: 35;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(380px, calc(100vw - var(--shell-sidebar-width) - 12px));
+  padding: 18px 18px 16px;
+  border-left: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-popover);
+  box-shadow: var(--shadow-popover);
+  backdrop-filter: blur(var(--blur-panel));
+  transform: translateX(calc(100% + 16px));
+  visibility: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    transform var(--duration-base) var(--ease-emphasized),
+    opacity var(--duration-quick) var(--ease-standard),
+    visibility 0s linear var(--duration-quick);
+  outline: none;
+}
+
+.app.mode-kinetic .queue-panel {
+  top: 0;
+}
+
+.queue-panel.open {
+  transform: translateX(0);
+  visibility: visible;
+  pointer-events: auto;
+  opacity: 1;
+  transition:
+    transform var(--duration-base) var(--ease-emphasized),
+    opacity var(--duration-quick) var(--ease-standard),
+    visibility 0s linear 0s;
+}
+
+.queue-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.queue-panel-head .eyebrow {
+  margin-bottom: 4px;
+}
+
+.queue-panel-head .library-title {
+  font-size: 20px;
+  letter-spacing: 0.08em;
+}
+
+.queue-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.queue-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.queue-panel-body .library-list {
+  flex: 1;
+  min-height: 0;
+}
+
+.queue-panel-body .library-empty {
+  flex: 1;
+}
+
+/* ---------- Responsive shell ---------- */
+
+@media (max-width: 1180px) {
+  .app-shell .dock {
+    gap: 10px;
+  }
+
+  .app-shell .dock-track {
+    flex-basis: 200px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .app.app-shell-root {
+    --shell-sidebar-width: 72px;
+  }
+
+  [data-sidebar="expanded"] .shell-sidebar .sidebar-label {
+    display: none;
+  }
+
+  [data-sidebar="expanded"] .shell-sidebar .sidebar-item {
+    justify-content: center;
+    padding: 0;
+  }
+
+  [data-sidebar="expanded"] .shell-sidebar .brand-word {
+    display: none;
+  }
+
+  [data-sidebar="expanded"] .sidebar-brand {
+    justify-content: center;
+    padding: 4px 0;
+  }
+
+  .app-shell .dock-track {
+    flex-basis: 170px;
+  }
+
+  .app-shell .dock-artist {
+    display: none;
+  }
+
+  .app-shell .source-switch,
+  .app-shell .dock-source-tag {
+    display: none;
+  }
+}
+
+@media (max-width: 780px) {
+  .shell-topbar {
+    padding: 0 14px;
+  }
+
+  .app-shell .library-layer,
+  .app-shell .settings-layer {
+    padding: 16px 14px 108px;
+  }
+
+  .app-shell .lyrics-layer {
+    padding: 12px 12px 108px;
+  }
+
+  .queue-panel {
+    width: calc(100vw - var(--shell-sidebar-width));
+  }
+}
+
+/* D7 Queue panel header/body refinements (loaded after App.css). */
+.queue-panel-head {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.queue-panel-head > div:first-child {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.queue-panel-head .eyebrow {
+  margin-bottom: 2px;
+  white-space: nowrap;
+}
+
+.queue-panel-actions {
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.queue-panel-body {
+  gap: 12px;
+}
+
+
+/* Motion Polish Phase 1 — reduced-motion coverage for shell panels. */
+@media (prefers-reduced-motion: reduce) {
+  .shell-sidebar,
+  .sidebar-item,
+  .shell-main,
+  .shell-icon-button,
+  .app-shell .dock,
+  .queue-panel,
+  .queue-panel.open {
+    transition: none;
+  }
+}

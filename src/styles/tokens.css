@@ -1,0 +1,121 @@
+/*
+ * KAY Music — D2 Design Tokens (primitives & scales)
+ *
+ * Source of truth for raw values. Semantic meaning lives in themes.css.
+ * All values are taken from the existing dark UI (src/App.css) so the
+ * current appearance stays the baseline. No theme switching is wired yet.
+ */
+
+:root {
+  /* ---------- Color primitives (existing KAY dark palette) ---------- */
+  --kay-color-ink-950: #07050d;
+  --kay-color-ink-900: #040308;
+  --kay-color-ink-850: #0d0819;
+  --kay-color-ink-800: #171226;
+
+  --kay-color-violet-50: #f5f3ff;
+  --kay-color-violet-100: #ede9fe;
+  --kay-color-violet-200: #ddd6fe;
+  --kay-color-violet-300: #c4b5fd;
+  --kay-color-violet-400: #a78bfa;
+  --kay-color-violet-500: #7c3aed;
+  --kay-color-violet-600: #2e1065;
+
+  --kay-color-ice-300: #7dd3fc;
+  --kay-color-ice-400: #38bdf8;
+  --kay-color-pink-300: #f0abfc;
+  --kay-color-rose-200: #fecdd3;
+  --kay-color-red-400: #fb7185;
+  --kay-color-red-300: #fca5a5;
+  --kay-color-white: #ffffff;
+
+  /* ---------- Typography ---------- */
+  --font-family-base: "Inter", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --font-weight-extrabold: 800;
+
+  /* Existing dark-UI sizes, preserved 1:1 for D2 (no visual scale change). */
+  --font-size-3xs: 7px;
+  --font-size-2xs: 8px;
+  --font-size-xs: 9px;
+  --font-size-sm: 10px;
+  --font-size-md: 11px;
+  --font-size-lg: 12px;
+  --font-size-xl: 21px;
+  --font-size-2xl: 26px;
+
+  /* ---------- Spacing scale (4px rhythm) ---------- */
+  --space-0: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+  --space-9: 48px;
+  --space-10: 64px;
+
+  /* ---------- Radius scale (only values that exist in current UI) ---------- */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-3xl: 22px;
+  --radius-full: 999px;
+
+  /* ---------- Icon sizes observed in the current UI ---------- */
+  --icon-size-sm: 15px;
+  --icon-size-md: 16px;
+  --icon-size-lg: 19px;
+
+  /* ---------- Elevation / blur ---------- */
+  --shadow-sm: 0 8px 32px rgba(0, 0, 0, 0.45);
+  --shadow-md: 0 10px 36px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.55);
+  --shadow-popover: 0 18px 60px rgba(0, 0, 0, 0.55);
+  --shadow-modal: 0 30px 90px rgba(0, 0, 0, 0.6);
+  --shadow-dock: 0 24px 80px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.035);
+
+  --blur-overlay: 14px;
+  --blur-modal: 6px;
+  --blur-panel: 22px;
+  --blur-dock: 26px;
+
+  /* Motion tokens live in motion.css. */
+
+  /* ---------- Layering ---------- */
+  --z-canvas: 0;
+  --z-backdrop: 1;
+  --z-grain: 2;
+  --z-content: 5;
+  --z-topbar: 10;
+  --z-dock: 20;
+  --z-float: 30;
+  --z-drop: 50;
+  --z-toast: 60;
+  --z-menu: 70;
+  --z-popover: 80;
+  --z-modal: 90;
+  --z-tooltip: 100;
+
+  /* ---------- Density (comfortable = current UI baseline) ---------- */
+  --density-row-padding-y: 12px;
+  --density-row-padding-x: 16px;
+  --density-row-gap: 16px;
+  --density-artwork-size: 40px;
+  --density-dock-artwork-size: 44px;
+}
+
+/* Compact density is scoped to Library only in D3 (not global scaling). */
+[data-density="compact"] .library-layer:not(.playlists-layer):not(.queue-layer) {
+  --density-row-padding-y: 7px;
+  --density-row-padding-x: 14px;
+  --density-row-gap: 12px;
+  --density-artwork-size: 30px;
+}

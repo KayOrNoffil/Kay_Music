@@ -1,0 +1,398 @@
+/* D3 — Settings panel (Appearance). Uses only semantic tokens from themes.css. */
+
+.settings-layer {
+  pointer-events: auto;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 96px 48px 130px;
+  overflow: hidden;
+  background: var(--color-panel-bottom);
+  backdrop-filter: blur(var(--blur-panel));
+}
+
+.settings-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: min(860px, 100%);
+  height: 100%;
+  min-height: 0;
+  margin: 0 auto;
+}
+
+.settings-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-5);
+  flex-shrink: 0;
+}
+
+.settings-subtitle {
+  margin: 6px 0 0;
+  max-width: 560px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.settings-close {
+  flex-shrink: 0;
+  font-size: 11px;
+}
+
+.settings-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+  padding-bottom: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-scrollbar) transparent;
+}
+
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface-primary);
+  box-shadow: var(--shadow-card);
+}
+
+.settings-group-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-group-title {
+  margin: 0;
+  color: var(--color-text-strong);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.settings-group-copy {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.settings-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.settings-option,
+.settings-preset-card {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+
+.settings-radio-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+  opacity: 0;
+}
+
+.settings-option-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface-secondary);
+  color: var(--color-text-primary);
+  transition:
+    border-color var(--duration-quick) var(--ease-standard),
+    background var(--duration-quick) var(--ease-standard);
+}
+
+.settings-option:hover .settings-option-card,
+.settings-preset-card:hover .settings-preset-inner {
+  border-color: var(--color-border-strong);
+  background: var(--color-accent-subtle);
+}
+
+.settings-option.selected .settings-option-card,
+.settings-preset-card.selected .settings-preset-inner {
+  border-color: var(--color-accent);
+  background: var(--color-accent-subtle);
+  box-shadow: 0 0 0 1px var(--color-accent-subtle);
+}
+
+.settings-radio-input:focus-visible + .settings-option-card,
+.settings-radio-input:focus-visible + .settings-preset-inner {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.settings-option-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.settings-option-copy strong {
+  color: var(--color-text-strong);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.settings-option-copy small {
+  color: var(--color-text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.settings-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--color-accent-strong);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.settings-theme-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  padding: 6px;
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+}
+
+.settings-theme-preview i {
+  display: block;
+  height: 4px;
+  border-radius: var(--radius-full);
+}
+
+.settings-theme-preview.dark {
+  background: var(--kay-color-ink-800);
+}
+
+.settings-theme-preview.dark i {
+  background: var(--kay-color-violet-400);
+}
+
+.settings-theme-preview.light {
+  background: var(--kay-color-violet-50);
+}
+
+.settings-theme-preview.light i {
+  background: var(--kay-color-violet-500);
+}
+
+.settings-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.settings-preset-inner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 9px 11px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-secondary);
+  color: var(--color-text-primary);
+  transition:
+    border-color var(--duration-quick) var(--ease-standard),
+    background var(--duration-quick) var(--ease-standard);
+}
+
+.settings-swatch {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-full);
+}
+
+.settings-swatch.large {
+  width: 28px;
+  height: 28px;
+}
+
+.settings-swatch-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-custom {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface-secondary);
+}
+
+.settings-custom.active {
+  border-color: var(--color-accent);
+}
+
+.settings-custom-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.settings-custom-title {
+  display: block;
+  color: var(--color-text-strong);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.settings-current {
+  margin: 2px 0 0;
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.settings-current code {
+  color: var(--color-text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+}
+
+.settings-custom-controls {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.settings-color-picker,
+.settings-hex-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-field-label {
+  color: var(--color-text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.settings-color-picker input[type="color"] {
+  width: 44px;
+  height: 36px;
+  padding: 2px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-input);
+  cursor: pointer;
+}
+
+.settings-hex-field input[type="text"] {
+  width: 112px;
+  height: 36px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-input);
+  color: var(--color-text-strong);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  outline: none;
+}
+
+.settings-hex-field input[type="text"]:focus {
+  border-color: var(--color-accent);
+}
+
+.settings-hex-field input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.settings-apply,
+.settings-reset-accent {
+  min-height: 36px;
+  padding: 9px 13px;
+  font-size: 10px;
+}
+
+.settings-error {
+  margin: 0;
+  color: var(--color-danger-text);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+@media (max-width: 900px) {
+  .settings-layer {
+    padding: 88px 22px 120px;
+  }
+
+  .settings-head {
+    flex-direction: column;
+  }
+
+  .settings-presets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .settings-options {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+/* Motion Polish Phase 1 — reduced-motion coverage for settings controls. */
+@media (prefers-reduced-motion: reduce) {
+  .settings-option-card,
+  .settings-preset-inner {
+    transition: none;
+  }
+}
