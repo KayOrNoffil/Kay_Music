@@ -1,0 +1,17 @@
+{
+  "collection": [
+    {
+      "id": 77,
+      "urn": "soundcloud:playlists:77",
+      "title": "Album One",
+      "user": { "id": 1, "username": "curator" },
+      "track_count": 2,
+      "is_album": true,
+      "set_type": "ep",
+      "tracks": [
+        { "id": 11, "title": "Album Track 1", "user": { "id": 1, "username": "curator" } }
+      ]
+    }
+  ],
+  "next_href": null
+}

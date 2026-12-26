@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -86,6 +87,7 @@ import {
 } from "./playback";
 import type { VisualMode } from "./visual-engine-core";
 import {
+  LIBRARY_RENDER_LIMIT,
   clipVisibleTracks,
   defaultSortDirection,
   displayTrack,
@@ -94,6 +96,7 @@ import {
   filterAndSortTracks,
   folderLabel,
   isTrackCurrent,
+  isVkStoredTrack,
   librarySummaryRu,
   pluralizeRu,
   withTrackDuration,
@@ -104,7 +107,7 @@ import {
   type LibrarySortKey,
   type StoredTrack,
 } from "./player/library";
-import { buildArtistCollections } from "./player/artist-groups";
+import { buildArtistCollections, type ArtistCollections } from "./player/artist-groups";
 import {
   formatTotalDuration,
   playlistTotalDurationMs,
@@ -134,7 +137,6 @@ import {
   sortPlaylists,
   emptyPlaylistsDocument,
   type Playlist,
-  type PlaylistSortKey,
   type PlaylistsDocument,
 } from "./player/playlists";
 
@@ -150,6 +152,7 @@ import {
   buildAlbumCollections,
   buildArtworkByAlbum,
   toTrackSnapshots,
+  type AlbumCollections,
 } from "./player/album-groups";
 import {
   installGlobalKeydown,
@@ -167,7 +170,75 @@ import { PlaylistModal } from "./ui/components/PlaylistModal";
 import { Presence } from "./ui/components/Presence";
 import { SectionHeader } from "./ui/components/SectionHeader";
 import { SettingsPanel } from "./ui/SettingsPanel";
+import { GlobalSearchPanel } from "./ui/GlobalSearchPanel";
+import { SourcesPanel } from "./ui/SourcesPanel";
+import { SoundcloudPlaylistDetail } from "./ui/SoundcloudPlaylistDetail";
+import { VkPlaylistDetail } from "./ui/VkPlaylistDetail";
+import { VkPlaylistAddTracksDialog } from "./ui/VkPlaylistAddTracksDialog";
+import { isVkTrackPath } from "./player/remote-tracks";
+import {
+  isSoundCloudTrackPath,
+  soundcloudPlaylistToSnapshots,
+  type SoundCloudLibraryPageDto,
+  type SoundCloudLibrarySection,
+} from "./player/soundcloud-library";
+import {
+  LIBRARY_SOURCES,
+  countTracksBySource,
+  filterTracksBySource,
+  soundcloudTrackToStoredTrack,
+  type LibrarySourceFilter,
+} from "./player/unified-library";
+import {
+  PLAYLIST_SOURCES,
+  UNIFIED_PLAYLIST_SORT_OPTIONS,
+  countPlaylistsBySource,
+  filterUnifiedPlaylists,
+  formatPlaylistDate,
+  localPlaylistToUnified,
+  playlistSourceLabel,
+  sortUnifiedPlaylists,
+  soundcloudPlaylistToUnified,
+  vkPlaylistToUnified,
+  type PlaylistSourceFilter,
+  type UnifiedPlaylistSortKey,
+} from "./player/unified-playlists";
+import {
+  soundcloudAuthErrorText,
+  type SoundCloudAuthStatusDto,
+} from "./player/soundcloud-auth";
+import {
+  soundcloudErrorText,
+  type SoundCloudPlaylistDto,
+  type SoundCloudProviderStatusDto,
+} from "./player/soundcloud-catalog";
+import {
+  findVkPlaylist,
+  vkLibraryTrackAddRef,
+  vkPlaylistToSnapshots,
+  type VkPlaylistActionOutcomeDto,
+  type VkPlaylistsDocumentDto,
+  type VkPlaylistsSyncOutcomeDto,
+  type VkPlaylistTracksOutcomeDto,
+  type VkPlaylistDto,
+} from "./player/vk-playlists";
+import {
+  storedTrackToSnapshot,
+  vkCollectionStateFor,
+  vkLibraryNeedsEnrichment,
+  vkLibraryTrackToStoredTrack,
+  vkTrackKey,
+  type VkActionKind,
+  type VkImportProgressDto,
+  type VkLibraryAddOutcomeDto,
+  type VkEnrichOutcomeDto,
+  type VkLibraryDocumentDto,
+  type VkLibraryImportOutcomeDto,
+  type VkLibraryRemoveOutcomeDto,
+} from "./player/vk-library";
+import { buildMprisUpdate, type MprisCommand } from "./player/mpris-bridge";
 import { prefersReducedMotion } from "./ui/reduced-motion";
+import { useVirtualRows } from "./ui/virtual-list";
 import { CreativeWorkspace } from "./ui/creative/CreativeWorkspace";
 import {
   applyCreativeToDocument,
@@ -181,7 +252,7 @@ import {
 import { useAlbumPalette } from "./ui/creative/use-album-palette";
 import { AppShell } from "./ui/shell/AppShell";
 import { PersistentPlayer } from "./ui/shell/PersistentPlayer";
-import { QueuePanel } from "./ui/shell/QueuePanel";
+import { QueuePanel, type QueueAddOptions } from "./ui/shell/QueuePanel";
 import { Sidebar, type ShellNavView } from "./ui/shell/Sidebar";
 import { Topbar } from "./ui/shell/Topbar";
 import {
@@ -576,6 +647,138 @@ function PlaylistDetail(props: {
   );
 }
 
+const LIBRARY_SORT_OPTIONS: {
+  value: string;
+  label: string;
+  sortKey: LibrarySortKey;
+  direction: LibrarySortDirection;
+}[] = [
+  {
+    value: "recent:desc",
+    label: "СНАЧАЛА НЕДАВНО ДОБАВЛЕННЫЕ",
+    sortKey: "recent",
+    direction: "desc",
+  },
+  {
+    value: "recent:asc",
+    label: "СНАЧАЛА ДАВНО ДОБАВЛЕННЫЕ",
+    sortKey: "recent",
+    direction: "asc",
+  },
+  {
+    value: "title:asc",
+    label: "НАЗВАНИЕ A–Z",
+    sortKey: "title",
+    direction: "asc",
+  },
+  {
+    value: "title:desc",
+    label: "НАЗВАНИЕ Z–A",
+    sortKey: "title",
+    direction: "desc",
+  },
+  {
+    value: "artist:asc",
+    label: "ПО ИСПОЛНИТЕЛЮ",
+    sortKey: "artist",
+    direction: "asc",
+  },
+  {
+    value: "album:asc",
+    label: "ПО АЛЬБОМУ",
+    sortKey: "album",
+    direction: "asc",
+  },
+];
+
+// Stable empty fallbacks so mode-gated memos never allocate on every render.
+const EMPTY_ALBUM_COLLECTIONS: AlbumCollections = { albums: [], untagged: [] };
+const EMPTY_ARTIST_COLLECTIONS: ArtistCollections = { artists: [] };
+const EMPTY_QUEUE_ADD_OPTIONS: QueueAddOptions = { playlists: [], albums: [] };
+// Grids and the untagged section are secondary surfaces: cap what is mounted
+// (with a visible note) so a huge library cannot create thousands of cards.
+const LIBRARY_CARD_RENDER_LIMIT = 120;
+
+// The playback status heartbeat (1 Hz) carries a new position every time.
+// Only fields that actually affect the rendered UI may replace the React
+// state object; position is consumed through refs/DOM so steady playback no
+// longer re-renders the whole application once a second.
+function liveStatusUiEqual(
+  previous: PlaybackStatus | null,
+  next: PlaybackStatus,
+): boolean {
+  if (previous === null) {
+    return false;
+  }
+  return (
+    previous.running === next.running &&
+    previous.source === next.source &&
+    previous.targetFps === next.targetFps &&
+    previous.error === next.error &&
+    (previous.ended ?? null) === (next.ended ?? null) &&
+    (previous.durationMs ?? null) === (next.durationMs ?? null) &&
+    (previous.volume ?? null) === (next.volume ?? null) &&
+    (previous.loadId ?? null) === (next.loadId ?? null) &&
+    (previous.trackPath ?? null) === (next.trackPath ?? null)
+  );
+}
+
+// Virtualized tracks list. Keeping the scroll state inside this component
+// means scrolling re-renders only the visible rows instead of the whole app
+// shell; the parent supplies a stable row renderer.
+function LibraryTrackList(props: {
+  tracks: readonly StoredTrack[];
+  resetKey: string;
+  renderRow: (track: StoredTrack, contextTracks: readonly StoredTrack[]) => ReactNode;
+}) {
+  const listRef = useRef<HTMLUListElement>(null);
+  const [rowHeight, setRowHeight] = useState(65);
+  const virtualWindow = useVirtualRows({
+    count: props.tracks.length,
+    rowHeight,
+    overscan: 8,
+    containerRef: listRef,
+    resetKey: props.resetKey,
+  });
+  const visible = useMemo(
+    () => props.tracks.slice(virtualWindow.start, virtualWindow.end),
+    [props.tracks, virtualWindow.start, virtualWindow.end],
+  );
+
+  // The CSS density tokens own the real row height; measure one rendered row
+  // after a density/layout change so the virtual list never drifts.
+  useEffect(() => {
+    const row = listRef.current?.querySelector<HTMLElement>(".library-row.lib-track");
+    if (!row) {
+      return;
+    }
+    const height = row.getBoundingClientRect().height;
+    if (height > 20 && Math.abs(height - rowHeight) > 0.5) {
+      setRowHeight(height);
+    }
+  }, [rowHeight, visible.length]);
+
+  return (
+    <ul className="library-list" ref={listRef}>
+      {virtualWindow.topHeight > 0 && (
+        <li
+          className="virtual-spacer"
+          style={{ height: virtualWindow.topHeight }}
+          aria-hidden="true"
+        />
+      )}
+      {visible.map((track) => props.renderRow(track, props.tracks))}
+      {virtualWindow.bottomHeight > 0 && (
+        <li
+          className="virtual-spacer"
+          style={{ height: virtualWindow.bottomHeight }}
+          aria-hidden="true"
+        />
+      )}
+    </ul>
+  );
+}
+
 function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const visualizerRef = useRef<KayVisualizer | null>(null);
@@ -590,6 +793,11 @@ function App() {
   const activeLoadRef = useRef<ActiveLoad>(DEMO_ACTIVE_LOAD);
   const loadRequestSeqRef = useRef(0);
   const libraryDocRef = useRef<LibraryDocument>(emptyLibraryDocument());
+  const vkLibraryDocRef = useRef<VkLibraryDocumentDto | null>(null);
+  const vkActionPendingRef = useRef<Record<string, VkActionKind>>({});
+  const vkEnrichAttemptedRef = useRef(false);
+  const vkEnrichingRef = useRef(false);
+  const vkLibraryTracksRef = useRef<StoredTrack[]>([]);
   const persistedDurationsRef = useRef(new Map<string, number>());
   const liveDurationRef = useRef(0);
   const lastLivePositionMsRef = useRef(0);
@@ -608,6 +816,12 @@ function App() {
     initialCreativeRef.current = loadCreativeSettings();
   }
   const librarySearchRef = useRef<HTMLInputElement>(null);
+  const rmsFillRef = useRef<HTMLElement>(null);
+  const peakFillRef = useRef<HTMLElement>(null);
+  const livePositionRef = useRef(0);
+  const lastTimeTextRef = useRef<string>("");
+  const lastProgressWidthRef = useRef<string>("");
+  const libraryTracksRef = useRef<StoredTrack[]>([]);
 
   const [creative, setCreative] = useState<CreativeSettings>(
     () => initialCreativeRef.current!,
@@ -661,8 +875,71 @@ function App() {
   const [libraryDoc, setLibraryDoc] = useState<LibraryDocument>(
     emptyLibraryDocument,
   );
+  const [remoteTracks, setRemoteTracks] = useState<
+    Record<string, TrackSnapshot>
+  >({});
+  const remoteTracksRef = useRef<Record<string, TrackSnapshot>>({});
+  const registerRemoteSnapshots = useCallback(
+    (snapshots: readonly TrackSnapshot[]) => {
+      const relevant = snapshots.filter(
+        (snapshot) =>
+          isVkTrackPath(snapshot.path) || isSoundCloudTrackPath(snapshot.path),
+      );
+      if (relevant.length === 0) {
+        return;
+      }
+      const next = { ...remoteTracksRef.current };
+      for (const snapshot of relevant) {
+        next[snapshot.path] = snapshot;
+      }
+      remoteTracksRef.current = next;
+      setRemoteTracks(next);
+    },
+    [],
+  );
   const [libraryBusy, setLibraryBusy] = useState<string | null>(null);
   const [libraryError, setLibraryError] = useState<string | null>(null);
+  const [vkLibraryDoc, setVkLibraryDoc] = useState<VkLibraryDocumentDto | null>(
+    null,
+  );
+  const [vkLibraryLoaded, setVkLibraryLoaded] = useState(false);
+  const [vkLibraryError, setVkLibraryError] = useState<string | null>(null);
+  const [vkLibraryImporting, setVkLibraryImporting] = useState(false);
+  const [vkImportProgress, setVkImportProgress] =
+    useState<VkImportProgressDto | null>(null);
+  const [vkActionPending, setVkActionPending] = useState<
+    Record<string, VkActionKind>
+  >({});
+  const [vkCollectionError, setVkCollectionError] = useState<string | null>(
+    null,
+  );
+  const [vkEnriching, setVkEnriching] = useState(false);
+  const [vkEnrichError, setVkEnrichError] = useState<string | null>(null);
+  const [vkPlaylistsDoc, setVkPlaylistsDoc] =
+    useState<VkPlaylistsDocumentDto | null>(null);
+  const [vkPlaylistsLoaded, setVkPlaylistsLoaded] = useState(false);
+  const [vkPlaylistsSyncing, setVkPlaylistsSyncing] = useState(false);
+  const [vkPlaylistsError, setVkPlaylistsError] = useState<string | null>(null);
+  const [vkPlaylistTracksLoading, setVkPlaylistTracksLoading] = useState(false);
+  const [openVkPlaylistId, setOpenVkPlaylistId] = useState<string | null>(null);
+  const [vkPlaylistPendingAction, setVkPlaylistPendingAction] = useState<
+    string | null
+  >(null);
+  const [vkPlaylistActionError, setVkPlaylistActionError] = useState<
+    string | null
+  >(null);
+  const [vkPlaylistModal, setVkPlaylistModal] = useState<
+    { mode: "create" } | { mode: "edit"; playlistId: string } | null
+  >(null);
+  const [vkPlaylistAddTracksId, setVkPlaylistAddTracksId] = useState<
+    string | null
+  >(null);
+  const vkPlaylistsDocRef = useRef<VkPlaylistsDocumentDto | null>(null);
+  const vkPlaylistsSyncingRef = useRef(false);
+  const vkPlaylistPendingRef = useRef<string | null>(null);
+  const vkPlaylistsAutoSyncRef = useRef(false);
+  const [libraryProviderFilter, setLibraryProviderFilter] =
+    useState<LibrarySourceFilter>("all");
   const [libraryQuery, setLibraryQuery] = useState("");
   const [libraryMode, setLibraryMode] = useState<LibraryViewMode>(
     () => initialLibraryViewRef.current?.mode ?? "tracks",
@@ -670,11 +947,11 @@ function App() {
   const [openAlbumKey, setOpenAlbumKey] = useState<string | null>(null);
   const [openArtistKey, setOpenArtistKey] = useState<string | null>(null);
   const [librarySort, setLibrarySort] = useState<LibrarySortKey>(
-    () => initialLibraryViewRef.current?.sortKey ?? "title",
+    () => initialLibraryViewRef.current?.sortKey ?? "recent",
   );
   const [librarySortDirection, setLibrarySortDirection] =
     useState<LibrarySortDirection>(
-      () => initialLibraryViewRef.current?.sortDirection ?? "asc",
+      () => initialLibraryViewRef.current?.sortDirection ?? "desc",
     );
   const [libraryLoaded, setLibraryLoaded] = useState(false);
   const [queueUiState, setQueueUiState] = useState<QueueState>(() =>
@@ -683,11 +960,12 @@ function App() {
   const [queueModesHydrated, setQueueModesHydrated] = useState(false);
   /** Single source of truth: the panels are mutually exclusive views. */
   const [activePanel, setActivePanel] = useState<
-    "library" | "playlists" | "settings" | null
+    "library" | "search" | "playlists" | "settings" | null
   >(() => {
     const initial = initialCreativeRef.current!;
     if (initial.mode === "everyday") {
       if (initial.lastEverydayView === "library") return "library";
+      if (initial.lastEverydayView === "search") return "search";
       if (initial.lastEverydayView === "playlists") return "playlists";
     }
     return null;
@@ -709,8 +987,41 @@ function App() {
   /** Which playlist is open in the detail view (null = overview). */
   const [openPlaylistId, setOpenPlaylistId] = useState<string | null>(null);
   const [playlistAddTracksId, setPlaylistAddTracksId] = useState<string | null>(null);
+  const [playlistSourceFilter, setPlaylistSourceFilter] =
+    useState<PlaylistSourceFilter>("all");
   const [playlistOverviewSort, setPlaylistOverviewSort] =
-    useState<PlaylistSortKey>("recent");
+    useState<UnifiedPlaylistSortKey>("added_desc");
+  // SoundCloud source state (provider session; not persisted in library.json).
+  const [soundcloudAuthStatus, setSoundcloudAuthStatus] =
+    useState<SoundCloudAuthStatusDto | null>(null);
+  const [soundcloudProviderStatus, setSoundcloudProviderStatus] =
+    useState<SoundCloudProviderStatusDto | null>(null);
+  const [soundcloudAuthError, setSoundcloudAuthError] = useState<string | null>(
+    null,
+  );
+  const [soundcloudAuthBusy, setSoundcloudAuthBusy] = useState(false);
+  const [soundcloudLibraryTracks, setSoundcloudLibraryTracks] = useState<
+    StoredTrack[]
+  >([]);
+  const [soundcloudPlaylists, setSoundcloudPlaylists] = useState<
+    SoundCloudPlaylistDto[]
+  >([]);
+  const [soundcloudLikedIds, setSoundcloudLikedIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [soundcloudLibraryLoading, setSoundcloudLibraryLoading] =
+    useState(false);
+  const [soundcloudLibraryError, setSoundcloudLibraryError] = useState<
+    string | null
+  >(null);
+  const [soundcloudLibraryNonce, setSoundcloudLibraryNonce] = useState(0);
+  const [openSoundcloudPlaylist, setOpenSoundcloudPlaylist] =
+    useState<SoundCloudPlaylistDto | null>(null);
+  const [soundcloudPlaylistLoading, setSoundcloudPlaylistLoading] =
+    useState(false);
+  const [soundcloudPlaylistError, setSoundcloudPlaylistError] = useState<
+    string | null
+  >(null);
   /** null | { mode: "create" } | { mode: "edit"; playlistId: string } */
   const [playlistModal, setPlaylistModal] = useState<
     { mode: "create" } | { mode: "edit"; playlistId: string } | null
@@ -744,6 +1055,15 @@ function App() {
   const [volumeHover, setVolumeHover] = useState(false);
   const volumeOpen = volumePinned || volumeHover;
   const queueControllerRef = useRef<QueueController | null>(null);
+  const togglePlayRef = useRef<() => void>(() => undefined);
+  const pauseLiveRef = useRef<() => void>(() => undefined);
+  const resumeLiveRef = useRef<() => void>(() => undefined);
+  const stopLiveRef = useRef<() => void>(() => undefined);
+  const seekToRef = useRef<(positionMs: number) => void>(() => undefined);
+  const livePhaseRef = useRef<LivePhase>("idle");
+  const activeSourceRef = useRef<AudioFrameSource>("DEMO");
+  const activeTrackPathRef = useRef<string | null>(null);
+  const liveStatusRef = useRef<PlaybackStatus | null>(null);
   const lyricsClientRef = useRef<LRCLIBClient | null>(null);
   const lyricsServiceRef = useRef<LyricsLookupService | null>(null);
   if (!lyricsClientRef.current) {
@@ -770,11 +1090,27 @@ function App() {
   const [lyricsCandidatesOpen, setLyricsCandidatesOpen] = useState(false);
   const [lyricsCandidatesLoading, setLyricsCandidatesLoading] = useState(false);
   const [lyricsCandidatesError, setLyricsCandidatesError] = useState<string | null>(null);
+  const [lyricsCandidateBusyId, setLyricsCandidateBusyId] = useState<string | null>(null);
   const lyricsCandidatesAbortRef = useRef<AbortController | null>(null);
   const [lyricsReloadNonce, setLyricsReloadNonce] = useState(0);
 
   const activeTrackPath = activeLoad.source === "LIVE" ? activeLoad.path : null;
   libraryDocRef.current = libraryDoc;
+  const vkLibraryTracks = useMemo(
+    () => (vkLibraryDoc?.tracks ?? []).map(vkLibraryTrackToStoredTrack),
+    [vkLibraryDoc],
+  );
+  const vkLibraryTrackById = useMemo(
+    () =>
+      new Map(
+        (vkLibraryDoc?.tracks ?? []).map((track) => [track.id, track] as const),
+      ),
+    [vkLibraryDoc],
+  );
+  vkLibraryTracksRef.current = vkLibraryTracks;
+  vkLibraryDocRef.current = vkLibraryDoc;
+  vkActionPendingRef.current = vkActionPending;
+  vkPlaylistsDocRef.current = vkPlaylistsDoc;
 
   useEffect(() => {
     applyAppearanceToDocument(appearance);
@@ -810,7 +1146,63 @@ function App() {
     [libraryDoc.tracks, activeTrackPath],
   );
   const currentLibraryTrack = activeTrackSelection.track;
+  const currentVkStoredTrack = useMemo(
+    () =>
+      activeTrackPath && isVkTrackPath(activeTrackPath)
+        ? vkLibraryTracks.find((track) => track.path === activeTrackPath) ?? null
+        : null,
+    [activeTrackPath, vkLibraryTracks],
+  );
+  const currentMetadataTrack = currentLibraryTrack ?? currentVkStoredTrack;
   const currentTrackAlbumKey = activeTrackSelection.albumKey;
+  const currentQueueItem = queueUiState.items.find(
+    (item) => item.itemId === queueUiState.currentItemId,
+  );
+  const currentRemoteTrack = useMemo(() => {
+    if (
+      !activeTrackPath ||
+      (!isVkTrackPath(activeTrackPath) &&
+        !isSoundCloudTrackPath(activeTrackPath))
+    ) {
+      return null;
+    }
+    const imported =
+      vkLibraryTracks.find((track) => track.path === activeTrackPath) ??
+      soundcloudLibraryTracks.find((track) => track.path === activeTrackPath) ??
+      null;
+    return (
+      remoteTracks[activeTrackPath] ??
+      (currentQueueItem?.track.path === activeTrackPath
+        ? currentQueueItem.track
+        : null) ??
+      (imported ? storedTrackToSnapshot(imported) : null)
+    );
+  }, [
+    activeTrackPath,
+    remoteTracks,
+    currentQueueItem,
+    vkLibraryTracks,
+    soundcloudLibraryTracks,
+  ]);
+  const isRemoteActive = activeSource === "LIVE" && currentRemoteTrack !== null;
+  const activeTitle =
+    currentLibraryTrack?.title?.trim() ||
+    currentRemoteTrack?.title?.trim() ||
+    trackName ||
+    TRACK_TITLE;
+  const activeArtist =
+    currentLibraryTrack?.artist?.trim() ||
+    currentRemoteTrack?.artist?.trim() ||
+    currentQueueItem?.track.artist ||
+    (isRemoteActive
+      ? isSoundCloudTrackPath(activeTrackPath)
+        ? "SOUNDCLOUD"
+        : "VK"
+      : "LOCAL FILE");
+  const activeAlbum =
+    currentLibraryTrack?.album?.trim() ||
+    currentRemoteTrack?.album?.trim() ||
+    null;
 
   const measureText = useCallback(
     (text: string, fontSize: number, fontFamily: string) => {
@@ -877,10 +1269,18 @@ function App() {
         liveDurationRef.current = totalMs;
       }
       if (progressRef.current) {
-        progressRef.current.style.width = `${progressPercent(positionMs, totalMs)}%`;
+        const width = `${progressPercent(positionMs, totalMs)}%`;
+        if (lastProgressWidthRef.current !== width) {
+          lastProgressWidthRef.current = width;
+          progressRef.current.style.width = width;
+        }
       }
       if (timeRef.current) {
-        timeRef.current.textContent = formatPlaybackTime(positionMs);
+        const text = formatPlaybackTime(positionMs);
+        if (lastTimeTextRef.current !== text) {
+          lastTimeTextRef.current = text;
+          timeRef.current.textContent = text;
+        }
       }
     },
     [],
@@ -956,7 +1356,10 @@ function App() {
       if (!isLiveStatusForActiveLoad(activeLoadRef.current, status)) {
         return false;
       }
-      setLiveStatus(status);
+      if (typeof status.positionMs === "number" && Number.isFinite(status.positionMs)) {
+        livePositionRef.current = status.positionMs;
+      }
+      setLiveStatus((previous) => (liveStatusUiEqual(previous, status) ? previous : status));
       if (typeof status.durationMs === "number" && status.durationMs > 0) {
         liveDurationRef.current = status.durationMs;
         const timeline = lyricsTimelineRef.current;
@@ -976,7 +1379,7 @@ function App() {
         }
       }
       if (typeof status.volume === "number") {
-        setVolumeLevel(status.volume);
+        setVolumeLevel((previous) => (previous === status.volume ? previous : (status.volume as number)));
       }
       syncProgress(status.positionMs, status.durationMs);
       applyLiveLyricsPosition(status.positionMs, true);
@@ -1230,12 +1633,9 @@ function App() {
         activeIndex,
         plainText: lyricsPlainText,
         state: lyricsState,
-        trackName:
-          source === "LIVE"
-            ? (currentLibraryTrack?.title?.trim() || trackName || "")
-            : "",
-        artistName: source === "LIVE" ? (currentLibraryTrack?.artist?.trim() ?? "") : "",
-        albumName: source === "LIVE" ? (currentLibraryTrack?.album?.trim() ?? "") : "",
+        trackName: source === "LIVE" ? activeTitle : "",
+        artistName: source === "LIVE" ? activeArtist : "",
+        albumName: source === "LIVE" ? (activeAlbum ?? "") : "",
         trackPath: source === "LIVE" ? activeTrackPath : null,
         loadId: source === "LIVE" ? activeLoad.loadId : null,
         durationMs: liveStatus?.durationMs ?? null,
@@ -1259,9 +1659,9 @@ function App() {
     trackName,
     activeTrackPath,
     activeLoad.loadId,
-    currentLibraryTrack?.title,
-    currentLibraryTrack?.artist,
-    currentLibraryTrack?.album,
+    activeTitle,
+    activeArtist,
+    activeAlbum,
     liveStatus?.durationMs,
     measureText,
   ]);
@@ -1269,6 +1669,13 @@ function App() {
   useEffect(() => {
     visualizerRef.current?.setMode(mode);
   }, [mode]);
+
+  // Full-screen panels (library/playlists/settings) sit over the canvas with a
+  // large backdrop blur. Half-rate drawing behind them is visually identical
+  // and removes the largest source of compositor work while browsing.
+  useEffect(() => {
+    visualizerRef.current?.setFrameRateCap(activePanel !== null ? 30 : 0);
+  }, [activePanel]);
 
   useEffect(() => {
     const visualizer = visualizerRef.current;
@@ -1293,6 +1700,7 @@ function App() {
     setLiveStatus(null);
     setTrackName(null);
     liveDurationRef.current = 0;
+    livePositionRef.current = 0;
     syncProgress(0, 0);
     clearLyricsTimeline(null, true);
     demoLyricIndexRef.current = 0;
@@ -1357,6 +1765,830 @@ function App() {
       setLibraryLoaded(true);
     }
   }, [isTauriRuntime]);
+
+  const loadVkLibrary = useCallback(async () => {
+    if (!isTauriRuntime) {
+      setVkLibraryLoaded(true);
+      return;
+    }
+    setVkLibraryError(null);
+    try {
+      const document = await invoke<VkLibraryDocumentDto>("vk_library_get");
+      setVkLibraryDoc(document);
+    } catch (error) {
+      setVkLibraryError(
+        error instanceof Error ? error.message : String(error),
+      );
+    } finally {
+      setVkLibraryLoaded(true);
+    }
+  }, [isTauriRuntime]);
+
+  const enrichVkLibrary = useCallback(async () => {
+    if (!isTauriRuntime || vkEnrichingRef.current) {
+      return;
+    }
+    vkEnrichingRef.current = true;
+    setVkEnriching(true);
+    setVkEnrichError(null);
+    try {
+      const outcome = await invoke<VkEnrichOutcomeDto>("vk_library_enrich");
+      vkLibraryDocRef.current = outcome.document;
+      setVkLibraryDoc(outcome.document);
+      if (outcome.error) {
+        setVkEnrichError(outcome.error);
+      }
+    } catch (error) {
+      setVkEnrichError(error instanceof Error ? error.message : String(error));
+    } finally {
+      vkEnrichingRef.current = false;
+      setVkEnriching(false);
+    }
+  }, [isTauriRuntime]);
+
+  const importVkLibrary = useCallback(async () => {
+    if (!isTauriRuntime) {
+      setVkLibraryError("Импорт VK доступен только в приложении KAY.");
+      return;
+    }
+    if (vkLibraryImporting) {
+      return;
+    }
+    setVkLibraryImporting(true);
+    setVkLibraryError(null);
+    setVkImportProgress(null);
+    try {
+      const outcome = await invoke<VkLibraryImportOutcomeDto>(
+        "vk_library_import",
+      );
+      setVkLibraryDoc(outcome.document);
+      if (outcome.error) {
+        setVkLibraryError(outcome.error);
+      }
+      if (outcome.cancelled) {
+        pushToastRef.current("Импорт VK отменён");
+      } else if (outcome.error) {
+        pushToastRef.current("Импорт VK завершился с ошибкой");
+      } else if (outcome.partial) {
+        pushToastRef.current(
+          `VK: ${outcome.document.tracks.length}${
+            outcome.total_reported !== null
+              ? ` из ${outcome.total_reported}`
+              : ""
+          } треков импортировано`,
+        );
+      } else {
+        pushToastRef.current(
+          `VK: импортировано ${outcome.document.tracks.length}`,
+        );
+      }
+    } catch (error) {
+      setVkLibraryError(
+        error instanceof Error ? error.message : String(error),
+      );
+    } finally {
+      setVkLibraryImporting(false);
+      setVkImportProgress(null);
+    }
+  }, [isTauriRuntime, vkLibraryImporting]);
+
+  const cancelVkImport = useCallback(async () => {
+    if (!isTauriRuntime) {
+      return;
+    }
+    try {
+      await invoke<boolean>("vk_library_cancel");
+    } catch {
+      // Cancellation is best-effort; the import result still updates UI.
+    }
+  }, [isTauriRuntime]);
+
+  // ---------- SoundCloud source (session, not persisted in library.json) ----------
+
+  const refreshSoundcloudStatus = useCallback(async () => {
+    if (!isTauriRuntime) {
+      return;
+    }
+    try {
+      const [providerStatus, authStatus] = await Promise.all([
+        invoke<SoundCloudProviderStatusDto>("soundcloud_provider_status"),
+        invoke<SoundCloudAuthStatusDto>("soundcloud_auth_status"),
+      ]);
+      setSoundcloudProviderStatus(providerStatus);
+      setSoundcloudAuthStatus(authStatus);
+      if (authStatus.last_error) {
+        setSoundcloudAuthError(soundcloudAuthErrorText(authStatus.last_error));
+      }
+    } catch (error) {
+      setSoundcloudLibraryError(soundcloudErrorText(error));
+    }
+  }, [isTauriRuntime]);
+
+  const connectSoundcloud = useCallback(async () => {
+    if (!isTauriRuntime) {
+      setSoundcloudAuthError(
+        "Подключение SoundCloud доступно только в приложении KAY.",
+      );
+      return;
+    }
+    setSoundcloudAuthBusy(true);
+    setSoundcloudAuthError(null);
+    try {
+      const next = await invoke<SoundCloudAuthStatusDto>(
+        "soundcloud_web_connect",
+      );
+      setSoundcloudAuthStatus(next);
+      if (!next.pending) {
+        setSoundcloudAuthBusy(false);
+      }
+      await refreshSoundcloudStatus();
+    } catch (error) {
+      setSoundcloudAuthError(soundcloudAuthErrorText(error));
+      setSoundcloudAuthBusy(false);
+    }
+  }, [isTauriRuntime, refreshSoundcloudStatus]);
+
+  const cancelSoundcloudConnect = useCallback(async () => {
+    if (!isTauriRuntime) {
+      return;
+    }
+    setSoundcloudAuthError(null);
+    try {
+      const next = await invoke<SoundCloudAuthStatusDto>(
+        "soundcloud_web_cancel",
+      );
+      setSoundcloudAuthStatus(next);
+    } catch (error) {
+      setSoundcloudAuthError(soundcloudAuthErrorText(error));
+    }
+  }, [isTauriRuntime]);
+
+  const disconnectSoundcloud = useCallback(async () => {
+    if (!isTauriRuntime) {
+      return;
+    }
+    const confirmed = await requestConfirm({
+      title: "ОТКЛЮЧИТЬ SOUNDCLOUD",
+      message:
+        "Отключить SoundCloud? Локальная музыка, VK и плейлисты KAY не изменятся.",
+      confirmLabel: "ОТКЛЮЧИТЬ",
+      danger: true,
+    });
+    if (!confirmed) {
+      return;
+    }
+    setSoundcloudAuthBusy(true);
+    setSoundcloudAuthError(null);
+    try {
+      const next = await invoke<SoundCloudAuthStatusDto>(
+        "soundcloud_disconnect",
+      );
+      setSoundcloudAuthStatus(next);
+      setSoundcloudLibraryTracks([]);
+      setSoundcloudPlaylists([]);
+      setSoundcloudLikedIds(new Set());
+      await refreshSoundcloudStatus();
+    } catch (error) {
+      setSoundcloudAuthError(soundcloudAuthErrorText(error));
+      await refreshSoundcloudStatus();
+    } finally {
+      setSoundcloudAuthBusy(false);
+    }
+  }, [isTauriRuntime, refreshSoundcloudStatus, requestConfirm]);
+
+  const setSoundcloudTrackLiked = useCallback(
+    async (trackId: string, liked: boolean) => {
+      if (!isTauriRuntime) {
+        return;
+      }
+      try {
+        await invoke("soundcloud_track_like", { trackId, liked });
+        setSoundcloudLikedIds((previous) => {
+          const next = new Set(previous);
+          if (liked) next.add(trackId);
+          else next.delete(trackId);
+          return next;
+        });
+        setSoundcloudLibraryNonce((value) => value + 1);
+      } catch (error) {
+        const message = soundcloudErrorText(error);
+        setSoundcloudLibraryError(message);
+        throw new Error(message);
+      }
+    },
+    [isTauriRuntime],
+  );
+
+  const openSoundcloudPlaylistDetail = useCallback(
+    async (playlist: SoundCloudPlaylistDto) => {
+      setOpenPlaylistId(null);
+      setOpenVkPlaylistId(null);
+      setActivePanel("playlists");
+      setOpenSoundcloudPlaylist(playlist);
+      setSoundcloudPlaylistError(null);
+      if (!isTauriRuntime) {
+        return;
+      }
+      setSoundcloudPlaylistLoading(true);
+      try {
+        const full = await invoke<SoundCloudPlaylistDto>(
+          "soundcloud_playlist_get",
+          { playlistId: playlist.id },
+        );
+        setOpenSoundcloudPlaylist((current) =>
+          current && current.id === playlist.id ? full : current,
+        );
+      } catch (error) {
+        setSoundcloudPlaylistError(soundcloudErrorText(error));
+      } finally {
+        setSoundcloudPlaylistLoading(false);
+      }
+    },
+    [isTauriRuntime],
+  );
+
+  const refreshSoundcloudPlaylist = useCallback(async () => {
+    const current = openSoundcloudPlaylist;
+    if (!current || !isTauriRuntime) {
+      return;
+    }
+    setSoundcloudPlaylistLoading(true);
+    setSoundcloudPlaylistError(null);
+    try {
+      const full = await invoke<SoundCloudPlaylistDto>(
+        "soundcloud_playlist_get",
+        { playlistId: current.id },
+      );
+      setOpenSoundcloudPlaylist(full);
+    } catch (error) {
+      setSoundcloudPlaylistError(soundcloudErrorText(error));
+    } finally {
+      setSoundcloudPlaylistLoading(false);
+    }
+  }, [isTauriRuntime, openSoundcloudPlaylist]);
+
+  const deleteSoundcloudPlaylist = useCallback(
+    async (playlist: SoundCloudPlaylistDto) => {
+      const confirmed = await requestConfirm({
+        title: "УДАЛИТЬ ПЛЕЙЛИСТ SOUNDCLOUD",
+        message: `Удалить плейлист SoundCloud «${playlist.title}»? Это действие изменит ваш аккаунт SoundCloud.`,
+        confirmLabel: "УДАЛИТЬ",
+        danger: true,
+      });
+      if (!confirmed || !isTauriRuntime) {
+        return;
+      }
+      try {
+        await invoke("soundcloud_playlist_delete", { playlistId: playlist.id });
+        setOpenSoundcloudPlaylist(null);
+        setSoundcloudPlaylists((previous) =>
+          previous.filter((candidate) => candidate.id !== playlist.id),
+        );
+        setSoundcloudLibraryNonce((value) => value + 1);
+        pushToastRef.current("Плейлист SoundCloud удалён");
+      } catch (error) {
+        setSoundcloudPlaylistError(soundcloudErrorText(error));
+      }
+    },
+    [isTauriRuntime, requestConfirm],
+  );
+
+  useEffect(() => {
+    void refreshSoundcloudStatus();
+  }, [refreshSoundcloudStatus]);
+
+  useEffect(() => {
+    if (!isTauriRuntime) {
+      return;
+    }
+    let disposed = false;
+    let unlisten: UnlistenFn | undefined;
+    void listen<{ status?: SoundCloudAuthStatusDto; error?: string }>(
+      "soundcloud-auth-changed",
+      (event) => {
+        if (disposed) {
+          return;
+        }
+        setSoundcloudAuthBusy(false);
+        if (event.payload?.status) {
+          setSoundcloudAuthStatus(event.payload.status);
+        }
+        if (event.payload?.error) {
+          setSoundcloudAuthError(
+            soundcloudAuthErrorText(event.payload.error),
+          );
+        } else {
+          setSoundcloudAuthError(null);
+        }
+        void refreshSoundcloudStatus();
+      },
+    )
+      .then((stop) => {
+        if (disposed) stop();
+        else unlisten = stop;
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [isTauriRuntime, refreshSoundcloudStatus]);
+
+  // Load the SoundCloud personal library into the unified Library/Playlists.
+  // Local and VK data are independent; a SoundCloud failure only shows a
+  // source-level notice and never hides the other sources.
+  useEffect(() => {
+    if (!isTauriRuntime) {
+      return;
+    }
+    if (!soundcloudProviderStatus?.connected) {
+      setSoundcloudLibraryTracks([]);
+      setSoundcloudPlaylists([]);
+      setSoundcloudLikedIds(new Set());
+      setSoundcloudLibraryLoading(false);
+      return;
+    }
+    let disposed = false;
+    setSoundcloudLibraryLoading(true);
+    setSoundcloudLibraryError(null);
+    void (async () => {
+      const stored = new Map<string, StoredTrack>();
+      const liked = new Set<string>();
+      const playlists = new Map<string, SoundCloudPlaylistDto>();
+      try {
+        const sections: SoundCloudLibrarySection[] = ["liked", "own_tracks"];
+        for (const section of sections) {
+          try {
+            let offset = 0;
+            for (let page = 0; page < 40; page += 1) {
+              const data = await invoke<SoundCloudLibraryPageDto>(
+                "soundcloud_library_page",
+                { section, offset, limit: 25 },
+              );
+              for (const item of data.items) {
+                if (item.result_type !== "track") continue;
+                if (section === "liked") liked.add(item.data.id);
+                const track = soundcloudTrackToStoredTrack(item.data);
+                stored.set(track.id, track);
+              }
+              if (!data.has_more || data.next_offset === null) break;
+              offset = data.next_offset;
+            }
+          } catch (error) {
+            if (section === "liked") {
+              setSoundcloudLibraryError(soundcloudErrorText(error));
+            }
+          }
+        }
+        if (disposed) return;
+        setSoundcloudLikedIds(liked);
+        setSoundcloudLibraryTracks([...stored.values()]);
+        try {
+          let offset = 0;
+          for (let page = 0; page < 10; page += 1) {
+            const data = await invoke<SoundCloudLibraryPageDto>(
+              "soundcloud_library_page",
+              { section: "playlists", offset, limit: 25 },
+            );
+            for (const item of data.items) {
+              if (item.result_type !== "playlist") continue;
+              playlists.set(item.data.id, item.data);
+            }
+            if (!data.has_more || data.next_offset === null) break;
+            offset = data.next_offset;
+          }
+        } catch (error) {
+          setSoundcloudLibraryError(soundcloudErrorText(error));
+        }
+        if (disposed) return;
+        setSoundcloudPlaylists([...playlists.values()]);
+      } finally {
+        if (!disposed) setSoundcloudLibraryLoading(false);
+      }
+    })();
+    return () => {
+      disposed = true;
+    };
+  }, [
+    isTauriRuntime,
+    soundcloudProviderStatus?.connected,
+    soundcloudLibraryNonce,
+  ]);
+
+  const applyVkPlaylistsDocument = useCallback(
+    (document: VkPlaylistsDocumentDto) => {
+      vkPlaylistsDocRef.current = document;
+      setVkPlaylistsDoc(document);
+    },
+    [],
+  );
+
+  const loadVkPlaylists = useCallback(async () => {
+    if (!isTauriRuntime) {
+      setVkPlaylistsLoaded(true);
+      return;
+    }
+    setVkPlaylistsError(null);
+    try {
+      const document = await invoke<VkPlaylistsDocumentDto>("vk_playlists_get");
+      applyVkPlaylistsDocument(document);
+    } catch (error) {
+      setVkPlaylistsError(
+        error instanceof Error ? error.message : String(error),
+      );
+    } finally {
+      setVkPlaylistsLoaded(true);
+    }
+  }, [applyVkPlaylistsDocument, isTauriRuntime]);
+
+  const syncVkPlaylists = useCallback(async () => {
+    if (!isTauriRuntime || vkPlaylistsSyncingRef.current) {
+      return;
+    }
+    vkPlaylistsSyncingRef.current = true;
+    setVkPlaylistsSyncing(true);
+    setVkPlaylistsError(null);
+    try {
+      const outcome = await invoke<VkPlaylistsSyncOutcomeDto>(
+        "vk_playlists_sync",
+      );
+      applyVkPlaylistsDocument(outcome.document);
+      if (outcome.error) {
+        setVkPlaylistsError(outcome.error);
+      } else {
+        pushToastRef.current(
+          outcome.partial
+            ? `VK: загружено ${outcome.document.playlists.length} плейлистов (частично)`
+            : `VK: загружено ${outcome.document.playlists.length} плейлистов`,
+        );
+      }
+    } catch (error) {
+      setVkPlaylistsError(
+        error instanceof Error ? error.message : String(error),
+      );
+    } finally {
+      vkPlaylistsSyncingRef.current = false;
+      setVkPlaylistsSyncing(false);
+    }
+  }, [applyVkPlaylistsDocument, isTauriRuntime]);
+
+  const syncVkPlaylistTracks = useCallback(
+    async (ownerId: number, playlistId: number) => {
+      if (!isTauriRuntime || vkPlaylistsSyncingRef.current) {
+        return;
+      }
+      vkPlaylistsSyncingRef.current = true;
+      setVkPlaylistTracksLoading(true);
+      setVkPlaylistActionError(null);
+      try {
+        const outcome = await invoke<VkPlaylistTracksOutcomeDto>(
+          "vk_playlist_tracks_sync",
+          { ownerId, playlistId },
+        );
+        applyVkPlaylistsDocument(outcome.document);
+        if (outcome.error) {
+          setVkPlaylistActionError(outcome.error);
+        }
+      } catch (error) {
+        setVkPlaylistActionError(
+          error instanceof Error ? error.message : String(error),
+        );
+      } finally {
+        vkPlaylistsSyncingRef.current = false;
+        setVkPlaylistTracksLoading(false);
+      }
+    },
+    [applyVkPlaylistsDocument, isTauriRuntime],
+  );
+
+  const handleOpenVkPlaylist = useCallback(
+    (playlist: VkPlaylistDto) => {
+      setOpenPlaylistId(null);
+      setOpenVkPlaylistId(playlist.id);
+      setVkPlaylistActionError(null);
+      const stale =
+        !playlist.tracks_complete ||
+        !playlist.tracks_synced_at_ms ||
+        Date.now() - playlist.tracks_synced_at_ms > 5 * 60 * 1000;
+      if (stale) {
+        void syncVkPlaylistTracks(playlist.owner_id, playlist.playlist_id);
+      }
+    },
+    [syncVkPlaylistTracks],
+  );
+
+  const runVkPlaylistAction = useCallback(
+    async (
+      label: string,
+      work: () => Promise<VkPlaylistActionOutcomeDto>,
+    ): Promise<boolean> => {
+      if (!isTauriRuntime || vkPlaylistPendingRef.current) {
+        return false;
+      }
+      vkPlaylistPendingRef.current = label;
+      setVkPlaylistPendingAction(label);
+      setVkPlaylistActionError(null);
+      try {
+        const outcome = await work();
+        applyVkPlaylistsDocument(outcome.document);
+        if (outcome.error) {
+          setVkPlaylistActionError(outcome.error);
+          return false;
+        }
+        return true;
+      } catch (error) {
+        setVkPlaylistActionError(
+          error instanceof Error ? error.message : String(error),
+        );
+        pushToastRef.current("Ошибка операции с VK-плейлистом");
+        return false;
+      } finally {
+        vkPlaylistPendingRef.current = null;
+        setVkPlaylistPendingAction(null);
+      }
+    },
+    [applyVkPlaylistsDocument, isTauriRuntime],
+  );
+
+  const submitVkPlaylistModal = useCallback(
+    async (name: string, description: string): Promise<boolean> => {
+      if (!vkPlaylistModal) {
+        return false;
+      }
+      const trimmed = name.trim();
+      if (!trimmed) {
+        return false;
+      }
+      if (vkPlaylistModal.mode === "create") {
+        const ok = await runVkPlaylistAction("create", () =>
+          invoke<VkPlaylistActionOutcomeDto>("vk_playlist_create", {
+            title: trimmed,
+            description: description.trim() || null,
+          }),
+        );
+        if (ok) {
+          pushToastRef.current("Плейлист VK создан");
+        }
+        return ok;
+      }
+      const playlist = findVkPlaylist(
+        vkPlaylistsDocRef.current,
+        vkPlaylistModal.playlistId,
+      );
+      if (!playlist) {
+        return false;
+      }
+      const ok = await runVkPlaylistAction("update", () =>
+        invoke<VkPlaylistActionOutcomeDto>("vk_playlist_update", {
+          ownerId: playlist.owner_id,
+          playlistId: playlist.playlist_id,
+          title: trimmed,
+          description: description.trim() || null,
+        }),
+      );
+      if (ok) {
+        pushToastRef.current("Плейлист VK обновлён");
+      }
+      return ok;
+    },
+    [runVkPlaylistAction, vkPlaylistModal],
+  );
+
+  const addTrackToVkPlaylist = useCallback(
+    async (playlist: VkPlaylistDto, track: { ref: string; title: string }) => {
+      const ok = await runVkPlaylistAction("add-track", () =>
+        invoke<VkPlaylistActionOutcomeDto>("vk_playlist_add_track", {
+          ownerId: playlist.owner_id,
+          playlistId: playlist.playlist_id,
+          trackRef: track.ref,
+        }),
+      );
+      if (ok) {
+        pushToastRef.current(`Добавлено в плейлист VK: ${track.title}`);
+      }
+    },
+    [runVkPlaylistAction],
+  );
+
+  const removeTrackFromVkPlaylist = useCallback(
+    async (playlist: VkPlaylistDto, index: number) => {
+      const track = playlist.tracks[index];
+      if (!track) {
+        return;
+      }
+      const confirmed = await requestConfirm({
+        title: "УБРАТЬ ТРЕК ИЗ ПЛЕЙЛИСТА VK",
+        message: `Убрать «${track.title}» из плейлиста VK «${playlist.title}»? Трек останется в «Моей музыке» и в KAY.`,
+        confirmLabel: "УБРАТЬ",
+        danger: true,
+      });
+      if (!confirmed) {
+        return;
+      }
+      const ok = await runVkPlaylistAction("remove-track", () =>
+        invoke<VkPlaylistActionOutcomeDto>("vk_playlist_remove_track", {
+          ownerId: playlist.owner_id,
+          playlistId: playlist.playlist_id,
+          index,
+        }),
+      );
+      if (ok) {
+        pushToastRef.current("Трек убран из плейлиста VK");
+      }
+    },
+    [requestConfirm, runVkPlaylistAction],
+  );
+
+  const moveTrackInVkPlaylist = useCallback(
+    async (playlist: VkPlaylistDto, index: number, direction: -1 | 1) => {
+      const target = index + direction;
+      if (target < 0 || target >= playlist.tracks.length) {
+        return;
+      }
+      await runVkPlaylistAction("reorder-track", () =>
+        invoke<VkPlaylistActionOutcomeDto>("vk_playlist_reorder_track", {
+          ownerId: playlist.owner_id,
+          playlistId: playlist.playlist_id,
+          fromIndex: index,
+          toIndex: target,
+        }),
+      );
+    },
+    [runVkPlaylistAction],
+  );
+
+  const deleteVkPlaylist = useCallback(
+    async (playlist: VkPlaylistDto) => {
+      const confirmed = await requestConfirm({
+        title: "УДАЛИТЬ ПЛЕЙЛИСТ VK",
+        message: `Удалить плейлист VK «${playlist.title}»? Локальные плейлисты KAY, файлы и библиотека не изменятся.`,
+        confirmLabel: "УДАЛИТЬ",
+        danger: true,
+      });
+      if (!confirmed) {
+        return;
+      }
+      const ok = await runVkPlaylistAction("delete", () =>
+        invoke<VkPlaylistActionOutcomeDto>("vk_playlist_delete", {
+          ownerId: playlist.owner_id,
+          playlistId: playlist.playlist_id,
+        }),
+      );
+      if (ok) {
+        setOpenVkPlaylistId(null);
+        pushToastRef.current("Плейлист VK удалён");
+      }
+    },
+    [requestConfirm, runVkPlaylistAction],
+  );
+
+  const playVkPlaylist = useCallback(
+    (playlist: VkPlaylistDto, shuffled = false) => {
+      const snapshots = vkPlaylistToSnapshots(playlist);
+      if (snapshots.length === 0) {
+        return;
+      }
+      registerRemoteSnapshots(snapshots);
+      if (shuffled) {
+        queueControllerRef.current?.playShuffled(snapshots);
+      } else {
+        queueControllerRef.current?.playAll(snapshots);
+      }
+    },
+    [registerRemoteSnapshots],
+  );
+
+  const addVkPlaylistToQueue = useCallback(
+    (playlist: VkPlaylistDto) => {
+      const snapshots = vkPlaylistToSnapshots(playlist);
+      if (snapshots.length === 0) {
+        return;
+      }
+      registerRemoteSnapshots(snapshots);
+      queueControllerRef.current?.enqueueTracks(snapshots, "add-to-queue");
+      pushToastRef.current(`Добавлено в очередь: ${playlist.title}`);
+    },
+    [registerRemoteSnapshots],
+  );
+
+  const addTrackToVkMyMusic = useCallback(
+    async (
+      trackRef: { owner_id: number; audio_id: number },
+      fileId?: string | null,
+    ) => {
+      if (!isTauriRuntime) {
+        setVkCollectionError("Управление VK доступно только в приложении KAY.");
+        return;
+      }
+      const key = vkTrackKey(trackRef);
+      if (vkActionPendingRef.current[key]) {
+        return;
+      }
+      const currentDoc = vkLibraryDocRef.current;
+      if (
+        currentDoc &&
+        vkCollectionStateFor(currentDoc, trackRef, fileId).inMyMusic
+      ) {
+        pushToastRef.current("Трек уже в Моей музыке VK");
+        return;
+      }
+      const withPending = { ...vkActionPendingRef.current, [key]: "add" as const };
+      vkActionPendingRef.current = withPending;
+      setVkActionPending(withPending);
+      setVkCollectionError(null);
+      try {
+        const outcome = await invoke<VkLibraryAddOutcomeDto>("vk_collection_add", {
+          trackRef: `${trackRef.owner_id}:${trackRef.audio_id}`,
+          fileId: fileId ?? null,
+        });
+        vkLibraryDocRef.current = outcome.document;
+        setVkLibraryDoc(outcome.document);
+        pushToastRef.current(
+          outcome.already_added
+            ? "Трек уже в Моей музыке VK"
+            : "Добавлено в Мою музыку VK",
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        setVkCollectionError(`Не удалось добавить в Мою музыку VK: ${message}`);
+        pushToastRef.current("Не удалось добавить трек в VK");
+      } finally {
+        const next = { ...vkActionPendingRef.current };
+        delete next[key];
+        vkActionPendingRef.current = next;
+        setVkActionPending(next);
+      }
+    },
+    [isTauriRuntime],
+  );
+
+  const removeTrackFromVkMyMusic = useCallback(
+    async (
+      trackRef: { owner_id: number; audio_id: number },
+      fileId?: string | null,
+      title?: string | null,
+    ) => {
+      if (!isTauriRuntime) {
+        setVkCollectionError("Управление VK доступно только в приложении KAY.");
+        return;
+      }
+      const key = vkTrackKey(trackRef);
+      if (vkActionPendingRef.current[key]) {
+        return;
+      }
+      const currentDoc = vkLibraryDocRef.current;
+      if (
+        currentDoc &&
+        !vkCollectionStateFor(currentDoc, trackRef, fileId).inMyMusic
+      ) {
+        pushToastRef.current("Трека нет в Моей музыке VK");
+        return;
+      }
+      const withPending = {
+        ...vkActionPendingRef.current,
+        [key]: "remove" as const,
+      };
+      vkActionPendingRef.current = withPending;
+      setVkActionPending(withPending);
+      setVkCollectionError(null);
+      try {
+        const label = title?.trim() || "этот трек";
+        const confirmed = await requestConfirm({
+          title: "УБРАТЬ ИЗ МОЕЙ МУЗЫКИ VK",
+          message: `Убрать «${label}» из «Моей музыки» VK? Локальные файлы KAY, очередь и плейлисты не изменятся.`,
+          confirmLabel: "УБРАТЬ",
+          danger: true,
+        });
+        if (!confirmed) {
+          return;
+        }
+        const outcome = await invoke<VkLibraryRemoveOutcomeDto>(
+          "vk_collection_remove",
+          {
+            trackRef: `${trackRef.owner_id}:${trackRef.audio_id}`,
+            fileId: fileId ?? null,
+          },
+        );
+        vkLibraryDocRef.current = outcome.document;
+        setVkLibraryDoc(outcome.document);
+        pushToastRef.current(
+          outcome.removed
+            ? "Убрано из Моей музыки VK"
+            : "Трека уже нет в Моей музыке VK",
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        setVkCollectionError(`Не удалось убрать из Моей музыки VK: ${message}`);
+        pushToastRef.current("Не удалось убрать трек из VK");
+      } finally {
+        const next = { ...vkActionPendingRef.current };
+        delete next[key];
+        vkActionPendingRef.current = next;
+        setVkActionPending(next);
+      }
+    },
+    [isTauriRuntime, requestConfirm],
+  );
 
   const importFolders = useCallback(
     async (folders: readonly string[]) => {
@@ -1475,37 +2707,59 @@ function App() {
     [isTauriRuntime, requestConfirm],
   );
 
+  const allLibraryTracks = useMemo(
+    () => [...libraryDoc.tracks, ...vkLibraryTracks, ...soundcloudLibraryTracks],
+    [libraryDoc.tracks, vkLibraryTracks, soundcloudLibraryTracks],
+  );
+  const librarySourceCounts = useMemo(
+    () => countTracksBySource(allLibraryTracks),
+    [allLibraryTracks],
+  );
+  const providerFilteredTracks = useMemo(
+    () => filterTracksBySource(allLibraryTracks, libraryProviderFilter),
+    [allLibraryTracks, libraryProviderFilter],
+  );
+
   const libraryTracks = useMemo(
     () =>
       filterAndSortTracks(
-        libraryDoc.tracks,
+        providerFilteredTracks,
         libraryQuery,
         librarySort,
         librarySortDirection,
       ),
-    [libraryDoc.tracks, libraryQuery, librarySort, librarySortDirection],
+    [providerFilteredTracks, libraryQuery, librarySort, librarySortDirection],
   );
 
   // QA-024: real albums only; untagged tracks stay in a separate list and are
   // never merged into a fake "UNKNOWN ALBUM".
   const allAlbumCollections = useMemo(
-    () => buildAlbumCollections(libraryDoc.tracks),
-    [libraryDoc.tracks],
+    () => buildAlbumCollections(providerFilteredTracks),
+    [providerFilteredTracks],
   );
   const albumCollections = useMemo(
-    () => buildAlbumCollections(libraryTracks),
-    [libraryTracks],
+    () =>
+      libraryMode === "albums"
+        ? buildAlbumCollections(libraryTracks)
+        : EMPTY_ALBUM_COLLECTIONS,
+    [libraryMode, libraryTracks],
   );
   const albumGroups = albumCollections.albums;
   const untaggedTracks = albumCollections.untagged;
 
   const allArtistCollections = useMemo(
-    () => buildArtistCollections(libraryDoc.tracks),
-    [libraryDoc.tracks],
+    () =>
+      libraryMode === "artists"
+        ? buildArtistCollections(providerFilteredTracks)
+        : EMPTY_ARTIST_COLLECTIONS,
+    [libraryMode, providerFilteredTracks],
   );
   const artistCollections = useMemo(
-    () => buildArtistCollections(libraryTracks),
-    [libraryTracks],
+    () =>
+      libraryMode === "artists"
+        ? buildArtistCollections(libraryTracks)
+        : EMPTY_ARTIST_COLLECTIONS,
+    [libraryMode, libraryTracks],
   );
   const artistGroups = artistCollections.artists;
 
@@ -1546,8 +2800,8 @@ function App() {
   );
 
   // D8 — Album Colors palette (best-effort artwork sampling + fallback).
-  const creativeAlbumSeed = currentLibraryTrack
-    ? `${currentLibraryTrack.album ?? ""}|${currentLibraryTrack.artist ?? ""}|${currentLibraryTrack.title ?? ""}`
+  const creativeAlbumSeed = currentLibraryTrack || currentRemoteTrack
+    ? `${activeAlbum ?? ""}|${activeArtist}|${activeTitle}`
     : "kay-demo-track";
   const creativeFallbackArtworkKey = resolveAlbumArtworkKey(
     currentTrackAlbumKey,
@@ -1600,14 +2854,96 @@ function App() {
     [artworkByTrackId],
   );
 
-  const libraryRows = useMemo(
-    () => clipVisibleTracks(libraryTracks),
-    [libraryTracks],
-  );
+  libraryTracksRef.current = libraryTracks;
 
   useEffect(() => {
     void loadLibrary();
   }, [loadLibrary]);
+
+  useEffect(() => {
+    void loadVkLibrary();
+  }, [loadVkLibrary]);
+
+  useEffect(() => {
+    void loadVkPlaylists();
+  }, [loadVkPlaylists]);
+
+  // First visit to Playlists loads only playlist metadata (2 small pages);
+  // playlist tracks remain on-demand. Subsequent starts use persisted cache.
+  useEffect(() => {
+    if (
+      !isTauriRuntime ||
+      !vkPlaylistsLoaded ||
+      activePanel !== "playlists" ||
+      vkPlaylistsAutoSyncRef.current
+    ) {
+      return;
+    }
+    const syncStatus = vkPlaylistsDocRef.current?.sync.last_status ?? "never";
+    if (syncStatus !== "never") {
+      return;
+    }
+    vkPlaylistsAutoSyncRef.current = true;
+    void syncVkPlaylists();
+  }, [
+    activePanel,
+    isTauriRuntime,
+    loadVkPlaylists,
+    syncVkPlaylists,
+    vkPlaylistsLoaded,
+  ]);
+
+  // One-time background enrichment of old records (metadata_version < 2).
+  // After success the persisted version prevents repeated full refreshes.
+  useEffect(() => {
+    if (
+      !isTauriRuntime ||
+      !vkLibraryLoaded ||
+      !vkLibraryDoc ||
+      vkLibraryImporting ||
+      vkEnrichingRef.current ||
+      vkEnrichAttemptedRef.current ||
+      !vkLibraryNeedsEnrichment(vkLibraryDoc)
+    ) {
+      return;
+    }
+    vkEnrichAttemptedRef.current = true;
+    void enrichVkLibrary();
+  }, [
+    isTauriRuntime,
+    vkLibraryLoaded,
+    vkLibraryDoc,
+    vkLibraryImporting,
+    enrichVkLibrary,
+  ]);
+
+  useEffect(() => {
+    if (!isTauriRuntime) {
+      return;
+    }
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen<VkImportProgressDto>(
+      "vk-library-import-progress",
+      (event) => {
+        if (!disposed && event.payload) {
+          setVkImportProgress(event.payload);
+        }
+      },
+    )
+      .then((stop) => {
+        if (disposed) {
+          stop();
+        } else {
+          unlisten = stop;
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [isTauriRuntime]);
 
   useEffect(() => {
     if (!isTauriRuntime) {
@@ -1660,6 +2996,21 @@ function App() {
       const requestSeq = loadRequestSeqRef.current + 1;
       loadRequestSeqRef.current = requestSeq;
       setIpcError(null);
+      const remotePath = isVkTrackPath(path) || isSoundCloudTrackPath(path);
+      const importedVk = isVkTrackPath(path)
+        ? vkLibraryTracksRef.current.find((track) => track.path === path) ??
+          null
+        : null;
+      const remoteSnapshot = remotePath
+        ? remoteTracksRef.current[path] ??
+          queueControllerRef.current
+            ?.getState()
+            .items.find((item) => item.track.path === path)?.track ??
+          (importedVk ? storedTrackToSnapshot(importedVk) : null)
+        : null;
+      if (remoteSnapshot) {
+        registerRemoteSnapshots([remoteSnapshot]);
+      }
       const previousPath =
         activeLoadRef.current.source === "LIVE" ? activeLoadRef.current.path : null;
       setActiveSource("LIVE");
@@ -1671,17 +3022,31 @@ function App() {
       } else {
         resetLiveLyricsPosition(path);
       }
-      setTrackName(fileNameFromPath(path));
+      setTrackName(
+        remoteSnapshot?.title ??
+          (isSoundCloudTrackPath(path)
+            ? "SOUNDCLOUD TRACK"
+            : remotePath
+              ? "VK TRACK"
+              : fileNameFromPath(path)),
+      );
       setDemoPlaying(false);
       setLiveStatus(null);
       setLivePhase("loading");
       liveDurationRef.current = 0;
+      livePositionRef.current = 0;
       syncProgress(0, 0);
       lastFrameAtRef.current = 0;
       visualizerRef.current?.resetAudio();
 
       try {
-        const status = await invoke<PlaybackStatus>("load_track", { uri: path });
+        const status = isSoundCloudTrackPath(path)
+          ? await invoke<PlaybackStatus>("load_soundcloud_track", {
+              trackRef: path,
+            })
+          : remotePath
+            ? await invoke<PlaybackStatus>("load_vk_track", { trackRef: path })
+            : await invoke<PlaybackStatus>("load_track", { uri: path });
         if (requestSeq !== loadRequestSeqRef.current) {
           return { ok: false, path, loadId: null, cancelled: true };
         }
@@ -1737,77 +3102,76 @@ function App() {
       clearLyricsTimeline,
       handleLiveStatus,
       isTauriRuntime,
+      registerRemoteSnapshots,
       resetLiveLyricsPosition,
       syncProgress,
       updateActiveLoad,
     ],
   );
 
-  const librarySnapshots = useMemo<TrackSnapshot[]>(
-    () => toTrackSnapshots(libraryTracks),
-    [libraryTracks],
-  );
-
   const playTrackInContext = useCallback(
     (track: StoredTrack, contextTracks: readonly StoredTrack[]) => {
       // QA-023: Album Detail uses ONLY that album's tracks as queue context.
-      queueControllerRef.current?.playFromList(
-        toTrackSnapshots(contextTracks),
-        track.id,
-      );
+      const snapshots = toTrackSnapshots(contextTracks);
+      registerRemoteSnapshots(snapshots);
+      queueControllerRef.current?.playFromList(snapshots, track.id);
     },
-    [],
+    [registerRemoteSnapshots],
   );
 
-  const addToQueue = useCallback((track: StoredTrack) => {
-    const display = displayTrack(track);
-    queueControllerRef.current?.enqueueTracks(
-      [{ id: track.id, path: track.path, title: display.title, artist: display.artist }],
-      "add-to-queue",
-    );
-  }, []);
+  const addToQueue = useCallback(
+    (track: StoredTrack) => {
+      const snapshot = toTrackSnapshots([track])[0];
+      registerRemoteSnapshots([snapshot]);
+      queueControllerRef.current?.enqueueTracks([snapshot], "add-to-queue");
+    },
+    [registerRemoteSnapshots],
+  );
 
-  const playTrackNext = useCallback((track: StoredTrack) => {
-    const display = displayTrack(track);
-    queueControllerRef.current?.enqueueTrackNext({
-      id: track.id,
-      path: track.path,
-      title: display.title,
-      artist: display.artist,
-    });
-  }, []);
+  const playTrackNext = useCallback(
+    (track: StoredTrack) => {
+      const snapshot = toTrackSnapshots([track])[0];
+      registerRemoteSnapshots([snapshot]);
+      queueControllerRef.current?.enqueueTrackNext(snapshot);
+    },
+    [registerRemoteSnapshots],
+  );
 
   const playAllLibrary = useCallback(() => {
-    queueControllerRef.current?.playAll(librarySnapshots);
-  }, [librarySnapshots]);
+    // Snapshots are built on demand: deriving them on every search keystroke
+    // was an extra full pass over the library for a button most users rarely
+    // press.
+    const snapshots = toTrackSnapshots(libraryTracksRef.current);
+    registerRemoteSnapshots(snapshots);
+    queueControllerRef.current?.playAll(snapshots);
+  }, [registerRemoteSnapshots]);
 
   // ---------- Player Core P3: playlists ----------
 
   const playlistsSnapshotsById = useMemo(() => {
     const map = new Map<string, TrackSnapshot>();
-    for (const track of libraryDoc.tracks) {
-      const display = displayTrack(track);
-      map.set(track.id, {
-        id: track.id,
-        path: track.path,
-        title: display.title,
-        artist: display.artist,
-      });
+    for (const track of allLibraryTracks) {
+      map.set(track.id, toTrackSnapshots([track])[0]);
     }
     return map;
-  }, [libraryDoc.tracks]);
+  }, [allLibraryTracks]);
 
   const durationsById = useMemo(() => {
     const map = new Map<string, number | null>();
-    for (const track of libraryDoc.tracks) {
+    for (const track of allLibraryTracks) {
       map.set(track.id, track.duration_ms);
     }
     return map;
-  }, [libraryDoc.tracks]);
+  }, [allLibraryTracks]);
 
   const openPlaylist = playlistsDoc.playlists.find(
     (playlist) => playlist.id === openPlaylistId,
   ) ?? null;
+  const openVkPlaylist = findVkPlaylist(vkPlaylistsDoc, openVkPlaylistId);
+  const vkPlaylistAddTarget = findVkPlaylist(
+    vkPlaylistsDoc,
+    vkPlaylistAddTracksId,
+  );
   const addTracksPlaylist = playlistAddTracksId
     ? playlistsDoc.playlists.find((playlist) => playlist.id === playlistAddTracksId) ?? null
     : null;
@@ -1826,13 +3190,52 @@ function App() {
   );
 
   const sortedPlaylists = useMemo(
-    () => sortPlaylists(playlistsDoc.playlists, playlistOverviewSort),
-    [playlistsDoc.playlists, playlistOverviewSort],
+    () => sortPlaylists(playlistsDoc.playlists, "name"),
+    [playlistsDoc.playlists],
+  );
+
+  const unifiedLocalPlaylists = useMemo(
+    () => playlistsDoc.playlists.map(localPlaylistToUnified),
+    [playlistsDoc.playlists],
+  );
+  const unifiedVkPlaylists = useMemo(
+    () => (vkPlaylistsDoc?.playlists ?? []).map(vkPlaylistToUnified),
+    [vkPlaylistsDoc],
+  );
+  const unifiedSoundcloudPlaylists = useMemo(
+    () =>
+      soundcloudPlaylists.map((playlist) =>
+        soundcloudPlaylistToUnified(playlist, soundcloudAuthStatus?.account_id ?? null),
+      ),
+    [soundcloudPlaylists, soundcloudAuthStatus?.account_id],
+  );
+  const allUnifiedPlaylists = useMemo(
+    () => [
+      ...unifiedLocalPlaylists,
+      ...unifiedVkPlaylists,
+      ...unifiedSoundcloudPlaylists,
+    ],
+    [unifiedLocalPlaylists, unifiedVkPlaylists, unifiedSoundcloudPlaylists],
+  );
+  const playlistSourceCounts = useMemo(
+    () => countPlaylistsBySource(allUnifiedPlaylists),
+    [allUnifiedPlaylists],
+  );
+  const sortedUnifiedPlaylists = useMemo(
+    () =>
+      sortUnifiedPlaylists(
+        filterUnifiedPlaylists(allUnifiedPlaylists, playlistSourceFilter),
+        playlistOverviewSort,
+      ),
+    [allUnifiedPlaylists, playlistSourceFilter, playlistOverviewSort],
   );
 
   const playlistAddTrackOptions = useMemo(() => {
+    if (!playlistAddTracksId) {
+      return [];
+    }
     const collator = new Intl.Collator("en", { sensitivity: "base" });
-    return libraryDoc.tracks
+    return allLibraryTracks
       .map((track) => {
         const display = displayTrack(track);
         return {
@@ -1848,23 +3251,26 @@ function App() {
           collator.compare(a.title, b.title) ||
           collator.compare(a.artist, b.artist),
       );
-  }, [libraryDoc.tracks]);
+  }, [allLibraryTracks, playlistAddTracksId]);
 
   const queueAddOptions = useMemo(
-    () => ({
-      playlists: sortedPlaylists.map((playlist) => ({
-        id: playlist.id,
-        name: playlist.name,
-        trackCount: playlist.entries.length,
-      })),
-      albums: allAlbumCollections.albums.map((group) => ({
-        key: group.key,
-        album: group.album,
-        artist: group.artist,
-        trackCount: group.tracks.length,
-      })),
-    }),
-    [sortedPlaylists, allAlbumCollections],
+    () =>
+      queueOpen
+        ? {
+            playlists: sortedPlaylists.map((playlist) => ({
+              id: playlist.id,
+              name: playlist.name,
+              trackCount: playlist.entries.length,
+            })),
+            albums: allAlbumCollections.albums.map((group) => ({
+              key: group.key,
+              album: group.album,
+              artist: group.artist,
+              trackCount: group.tracks.length,
+            })),
+          }
+        : EMPTY_QUEUE_ADD_OPTIONS,
+    [queueOpen, sortedPlaylists, allAlbumCollections],
   );
 
   // ---------- D6: Library view controls ----------
@@ -1957,11 +3363,27 @@ function App() {
   ) => {
     const showAlbum = options.showAlbum !== false;
     const display = displayTrack(track);
+    const isVk = isVkStoredTrack(track);
+    const vkDto = isVk ? vkLibraryTrackById.get(track.id) ?? null : null;
+    const vkInMyMusic = vkDto
+      ? vkDto.in_my_music !== false
+      : track.inMyMusic !== false;
+    const removedFromVk = isVk && vkDto !== null && !vkInMyMusic;
+    const vkReaddRef = vkDto?.source_refs?.[0] ?? null;
+    const canReaddVk = removedFromVk && vkReaddRef !== null;
+    const vkPending = vkDto
+      ? vkActionPending[vkTrackKey(vkDto.track_ref)]
+      : undefined;
+    const unavailable =
+      isVk && !removedFromVk && track.available === false;
     const current =
       isTrackCurrent(track, activeTrackPath) && activeSource === "LIVE";
     const rowClass = [
       "library-row",
       "lib-track",
+      isVk ? "source-vk" : "",
+      removedFromVk ? "source-not-in-vk" : "",
+      unavailable ? "source-unavailable" : "",
       showAlbum ? "" : "no-album",
       current ? "current" : "",
     ]
@@ -1978,6 +3400,7 @@ function App() {
                 albumKeyForTrack(track),
                 artworkByAlbum,
               )}
+              remoteArtworkUrl={track.artworkUrl ?? null}
               className="artwork-thumb library-thumb"
             />
             {current ? (
@@ -1999,8 +3422,21 @@ function App() {
             aria-label={`Воспроизвести ${display.title} — ${display.artist}`}
             aria-current={current ? "true" : undefined}
           >
-            <span className="library-row-title" title={display.title}>
-              {display.title}
+            <span className="library-row-titleline">
+              {isVk && <span className="library-source-badge">VK</span>}
+              {removedFromVk && (
+                <span className="library-source-badge unavailable">
+                  НЕ В МОЕЙ МУЗЫКЕ
+                </span>
+              )}
+              {unavailable && (
+                <span className="library-source-badge unavailable">
+                  НЕДОСТУПЕН
+                </span>
+              )}
+              <span className="library-row-title" title={display.title}>
+                {display.title}
+              </span>
             </span>
             <span className="library-row-sub">
               {display.artist} · {albumLabel}
@@ -2027,6 +3463,39 @@ function App() {
           <span className="library-row-side">
             {current && (
               <span className="kay-visually-hidden">Сейчас играет</span>
+            )}
+            {isVk && vkDto && (vkInMyMusic || canReaddVk) && (
+              <IconButton
+                className="library-row-action vk-collection-row-action"
+                onClick={() => {
+                  if (vkInMyMusic) {
+                    void removeTrackFromVkMyMusic(
+                      vkDto.track_ref,
+                      vkDto.file_id,
+                      display.title,
+                    );
+                  } else if (vkReaddRef) {
+                    void addTrackToVkMyMusic(vkReaddRef, vkDto.file_id);
+                  }
+                }}
+                disabled={Boolean(vkPending)}
+                label={
+                  vkInMyMusic
+                    ? `Убрать ${display.title} из Моей музыки VK`
+                    : `Добавить ${display.title} в Мою музыку VK`
+                }
+                tooltip={
+                  vkPending
+                    ? "…"
+                    : vkInMyMusic
+                      ? "УБРАТЬ ИЗ VK"
+                      : "В МОЮ МУЗЫКУ VK"
+                }
+              >
+                <span className="vk-row-action-glyph">
+                  {vkPending ? "…" : vkInMyMusic ? "−VK" : "+VK"}
+                </span>
+              </IconButton>
             )}
             <IconButton
               className="library-row-action"
@@ -2475,6 +3944,25 @@ function App() {
     }
   }, [handleLiveStatus]);
 
+  const stopLive = useCallback(async () => {
+    const expected = activeLoadRef.current;
+    if (!isTauriRuntime || expected.source !== "LIVE") {
+      return;
+    }
+    try {
+      const status = await invoke<PlaybackStatus>("stop_track");
+      if (!sameActiveLoad(activeLoadRef.current, expected)) {
+        return;
+      }
+      handleLiveStatus(status);
+    } catch (error) {
+      if (!sameActiveLoad(activeLoadRef.current, expected)) {
+        return;
+      }
+      setIpcError(error instanceof Error ? error.message : String(error));
+    }
+  }, [handleLiveStatus, isTauriRuntime]);
+
   const seekTo = useCallback(
     async (positionMs: number) => {
       const expected = activeLoadRef.current;
@@ -2603,6 +4091,15 @@ function App() {
     resumeLive,
     startDemo,
   ]);
+  togglePlayRef.current = togglePlay;
+  pauseLiveRef.current = pauseLive;
+  resumeLiveRef.current = resumeLive;
+  stopLiveRef.current = stopLive;
+  seekToRef.current = seekTo;
+  livePhaseRef.current = livePhase;
+  activeSourceRef.current = activeSource;
+  activeTrackPathRef.current = activeTrackPath;
+  liveStatusRef.current = liveStatus;
   changeVolumeRef.current = changeVolume;
 
   const handleSeekClick = useCallback(
@@ -2697,29 +4194,34 @@ function App() {
             kineticCtrl.updateAudio(frame);
           }
 
-          const app = appRef.current;
-          if (app) {
-            app.style.setProperty("--rms", frame.rms.toFixed(3));
-            app.style.setProperty("--peak", frame.peak.toFixed(3));
-            app.style.setProperty("--low", frame.low.toFixed(3));
-            app.style.setProperty("--mid", frame.mid.toFixed(3));
-            app.style.setProperty("--high", frame.high.toFixed(3));
+          // Update only the two signal bars that consume the levels. Writing
+          // CSS custom properties on the app root at 30 Hz invalidated style
+          // for the whole document (big library = visible jank).
+          if (rmsFillRef.current) {
+            rmsFillRef.current.style.transform = `scaleX(${frame.rms.toFixed(3)})`;
+          }
+          if (peakFillRef.current) {
+            peakFillRef.current.style.transform = `scaleX(${frame.peak.toFixed(3)})`;
           }
 
           if (progressRef.current) {
-            if (frame.source === "LIVE") {
-              progressRef.current.style.width = `${progressPercent(
-                frame.timestampMs,
-                liveDurationRef.current,
-              )}%`;
-            } else {
-              const progress = (frame.timestampMs % 180000) / 1800;
-              progressRef.current.style.width = `${progress}%`;
+            const width =
+              frame.source === "LIVE"
+                ? `${progressPercent(frame.timestampMs, liveDurationRef.current)}%`
+                : `${(frame.timestampMs % 180000) / 1800}%`;
+            if (lastProgressWidthRef.current !== width) {
+              lastProgressWidthRef.current = width;
+              progressRef.current.style.width = width;
             }
           }
+          livePositionRef.current = frame.timestampMs;
 
           if (timeRef.current) {
-            timeRef.current.textContent = formatPlaybackTime(frame.timestampMs);
+            const text = formatPlaybackTime(frame.timestampMs);
+            if (lastTimeTextRef.current !== text) {
+              lastTimeTextRef.current = text;
+              timeRef.current.textContent = text;
+            }
           }
 
 
@@ -2904,7 +4406,7 @@ function App() {
 
       const lyricsContext = buildLyricsRequestContext({
         filename: trackName ?? "",
-        track: currentLibraryTrack,
+        track: currentMetadataTrack,
         liveDurationMs: liveDurationRef.current,
       });
       const service = lyricsServiceRef.current;
@@ -3038,8 +4540,8 @@ function App() {
     activeLoad.loadId,
     clearLyricsTimeline,
     commitLiveLyricIndex,
-    currentLibraryTrack?.title,
-    currentLibraryTrack?.artist,
+    currentMetadataTrack?.title,
+    currentMetadataTrack?.artist,
     trackName,
     lyricsReloadNonce,
   ]);
@@ -3051,6 +4553,7 @@ function App() {
     setLyricsCandidatesOpen(false);
     setLyricsCandidatesLoading(false);
     setLyricsCandidatesError(null);
+    setLyricsCandidateBusyId(null);
     setLyricsCandidates([]);
   }, [activeTrackPath, activeLoad.loadId]);
 
@@ -3061,11 +4564,11 @@ function App() {
     }
     const context = buildLyricsRequestContext({
       filename: trackName ?? "",
-      track: currentLibraryTrack,
+      track: currentMetadataTrack,
       liveDurationMs: liveDurationRef.current,
     });
     return { ...context, path: current.path, loadId: current.loadId };
-  }, [currentLibraryTrack, trackName]);
+  }, [currentMetadataTrack, trackName]);
 
   const handleSearchLyricsCandidates = useCallback(async (forceRefresh = false) => {
     const context = buildCurrentLyricsContext();
@@ -3097,6 +4600,7 @@ function App() {
     setLyricsCandidatesOpen(true);
     setLyricsCandidatesLoading(true);
     setLyricsCandidatesError(null);
+    setLyricsCandidateBusyId(null);
     try {
       const client = lyricsClientRef.current;
       if (!client) {
@@ -3140,14 +4644,15 @@ function App() {
     setLyricsCandidatesOpen(false);
     setLyricsCandidatesLoading(false);
     setLyricsCandidatesError(null);
+    setLyricsCandidateBusyId(null);
   }, []);
 
   const handleSelectLyricsCandidate = useCallback(
-    (candidateId: string) => {
+    async (candidateId: string) => {
       const candidate = lyricsCandidates.find(
         (item) => item.id === candidateId,
       );
-      if (!candidate || !candidate.data || candidate.status === "rejected") {
+      if (!candidate) {
         return;
       }
       const context = buildCurrentLyricsContext();
@@ -3155,12 +4660,71 @@ function App() {
       if (!context || current.source !== "LIVE" || current.loadId === null) {
         return;
       }
+      const requestedLoadId = current.loadId;
+      const requestedPath = context.path;
+      const lrclibId = candidate.lrclibId || candidate.id;
+      let candidateData = candidate.data
+        ? { ...candidate.data, trackId: lrclibId }
+        : undefined;
+      let syncType = candidate.syncType;
+      let hasWordSync = candidate.hasWordSync;
+
+      if (!candidateData) {
+        // Manual selection of a rejected/review candidate: fetch this exact
+        // LRCLIB record by ID instead of re-running title search.
+        const client = lyricsClientRef.current;
+        if (!client) {
+          setLyricsCandidatesError("LRCLIB client unavailable");
+          return;
+        }
+        setLyricsCandidateBusyId(candidate.id);
+        setLyricsCandidatesError(null);
+        try {
+          const result = await client.getById(lrclibId);
+          if (
+            activeLoadRef.current.source !== "LIVE" ||
+            activeLoadRef.current.loadId !== requestedLoadId ||
+            activeLoadRef.current.path !== requestedPath
+          ) {
+            return;
+          }
+          if (result.status !== "found") {
+            setLyricsCandidatesError(
+              result.status === "not_found"
+                ? "LRCLIB не вернул текст для выбранной записи"
+                : result.status === "error"
+                  ? result.message
+                  : "Загрузка отменена",
+            );
+            return;
+          }
+          candidateData = { ...result.data, trackId: lrclibId };
+          hasWordSync = result.data.hasWordSync;
+          syncType = result.data.instrumental
+            ? "instrumental"
+            : result.data.hasWordSync
+              ? "word"
+              : result.data.lines.length > 0
+                ? "line"
+                : "plain";
+        } catch (error) {
+          setLyricsCandidatesError(
+            error instanceof Error ? error.message : String(error),
+          );
+          return;
+        } finally {
+          setLyricsCandidateBusyId(null);
+        }
+      }
+      if (!candidateData) {
+        return;
+      }
+
       const durationSec =
         context.durationMs !== null && context.durationMs > 0
           ? context.durationMs / 1000
           : null;
-      const lrclibId = candidate.lrclibId || candidate.id;
-      const data = { ...candidate.data, trackId: lrclibId };
+      const data = { ...candidateData, trackId: lrclibId };
       const cached = addCacheEntry(
         context.cacheKey,
         data,
@@ -3179,8 +4743,8 @@ function App() {
         artistName: candidate.artistName,
         albumName: candidate.albumName,
         durationSec: candidate.durationSec ?? durationSec,
-        syncType: candidate.syncType,
-        hasWordSync: candidate.hasWordSync,
+        syncType,
+        hasWordSync,
         selectedAtMs: Date.now(),
       });
       if (!savedPin) {
@@ -3304,6 +4868,130 @@ function App() {
     applyMode,
   ]);
 
+  // System Integration (MPRIS): control commands arrive from the MPRIS
+  // D-Bus service and use the existing Player/Queue handlers.
+  useEffect(() => {
+    if (!isTauriRuntime) {
+      return;
+    }
+    let disposed = false;
+    let unlisten: UnlistenFn | undefined;
+    void listen<MprisCommand>("mpris-command", (event) => {
+      const payload = event.payload;
+      if (!payload || typeof payload.action !== "string") {
+        return;
+      }
+      switch (payload.action) {
+        case "play": {
+          if (activeSourceRef.current !== "LIVE") {
+            break;
+          }
+          if (livePhaseRef.current === "paused") {
+            resumeLiveRef.current();
+          } else if (
+            livePhaseRef.current !== "playing" &&
+            livePhaseRef.current !== "loading"
+          ) {
+            const path = activeTrackPathRef.current;
+            if (path) {
+              void loadFileRef.current(path);
+            } else {
+              const state = queueControllerRef.current?.getState();
+              const firstItem = state?.items[0]?.itemId;
+              if (firstItem) {
+                queueControllerRef.current?.playItem(firstItem);
+              }
+            }
+          }
+          break;
+        }
+        case "pause":
+          if (
+            activeSourceRef.current === "LIVE" &&
+            livePhaseRef.current === "playing"
+          ) {
+            pauseLiveRef.current();
+          }
+          break;
+        case "play_pause":
+          togglePlayRef.current();
+          break;
+        case "stop":
+          if (activeSourceRef.current === "LIVE") {
+            stopLiveRef.current();
+          }
+          break;
+        case "next":
+          queueControllerRef.current?.next();
+          break;
+        case "previous":
+          queueControllerRef.current?.previous(
+            livePositionRef.current > 0 ? livePositionRef.current : null,
+          );
+          break;
+        case "seek":
+          if (
+            typeof payload.positionMs === "number" &&
+            Number.isFinite(payload.positionMs)
+          ) {
+            void seekToRef.current(payload.positionMs);
+          }
+          break;
+      }
+    })
+      .then((stopListening) => {
+        if (disposed) {
+          stopListening();
+        } else {
+          unlisten = stopListening;
+        }
+      })
+      .catch((error) => {
+        setIpcError(
+          `MPRIS control is unavailable: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [isTauriRuntime]);
+
+  // Publish the current track metadata to the MPRIS service. Only changed
+  // values are emitted by Rust; no position timer is involved.
+  useEffect(() => {
+    if (!isTauriRuntime) {
+      return;
+    }
+    const update = buildMprisUpdate({
+      activeSource,
+      activeTrackPath,
+      livePhase,
+      canSeek,
+      durationMs,
+      trackName,
+      libraryTrack: currentLibraryTrack,
+      remoteTrack: currentRemoteTrack,
+      queueItem: currentQueueItem?.track ?? null,
+      queueState: queueUiState,
+    });
+    void invoke("mpris_update_metadata", { update }).catch(() => undefined);
+  }, [
+    isTauriRuntime,
+    activeSource,
+    activeTrackPath,
+    livePhase,
+    canSeek,
+    durationMs,
+    trackName,
+    currentLibraryTrack,
+    currentRemoteTrack,
+    currentQueueItem,
+    queueUiState,
+  ]);
+
   // Click-outside closes the add-to-playlist popover.
   useEffect(() => {
     if (!addToPlaylistTrackId) {
@@ -3337,15 +5025,7 @@ function App() {
     return () => window.removeEventListener("pointerdown", handlePointerDown);
   }, [volumePinned]);
 
-  const currentQueueItem = queueUiState.items.find(
-    (item) => item.itemId === queueUiState.currentItemId,
-  );
-  const dockArtist =
-    activeSource === "LIVE"
-      ? (currentLibraryTrack?.artist?.trim() ||
-          currentQueueItem?.track.artist ||
-          "LOCAL FILE")
-      : TRACK_META;
+  const dockArtist = activeSource === "LIVE" ? activeArtist : TRACK_META;
 
   // The panel mirrors the PLAYBACK order (order), not the logical append
   // order — otherwise a shuffled queue displays misleadingly.
@@ -3398,29 +5078,21 @@ function App() {
               ? "ОШИБКА"
               : "—";
   const lyricsTrackText =
-    activeSource === "LIVE"
-      ? currentLibraryTrack?.title?.trim() || trackName || TRACK_TITLE
-      : TRACK_TITLE;
+    activeSource === "LIVE" ? activeTitle : TRACK_TITLE;
   const lyricsArtistText =
-    activeSource === "LIVE"
-      ? currentLibraryTrack?.artist?.trim() ||
-        currentQueueItem?.track.artist ||
-        "LOCAL FILE"
-      : TRACK_META;
+    activeSource === "LIVE" ? activeArtist : TRACK_META;
   const lyricsAlbumText =
-    activeSource === "LIVE" ? currentLibraryTrack?.album?.trim() || null : null;
+    activeSource === "LIVE" ? activeAlbum : null;
   const lyricsActiveCandidateId = lyricsPinnedId ?? lyricsActiveLrclibId;
   const canSeekLyrics =
     canSeek && lyricsView.kind === "lines" && lyricsView.source === "LIVE";
   const durationLabel =
     durationMs > 0 ? formatPlaybackTime(durationMs) : "--:--";
   const displayTitle =
-    activeSource === "LIVE"
-      ? (currentLibraryTrack?.title?.trim() || trackName || TRACK_TITLE)
-      : TRACK_TITLE;
+    activeSource === "LIVE" ? activeTitle : TRACK_TITLE;
   const liveMeta =
     activeSource === "LIVE"
-      ? `LOCAL FILE · ${durationLabel} · PCM TAP`
+      ? `${isRemoteActive ? "VK" : "LOCAL FILE"} · ${durationLabel} · PCM TAP`
       : `${TRACK_META} · 30 FPS IPC`;
   const kineticSyncLabel =
     activeSource === "DEMO"
@@ -3448,11 +5120,13 @@ function App() {
   const activeView: ShellNavView | "settings" =
     activePanel === "library"
       ? "library"
-      : activePanel === "playlists"
-        ? "playlists"
-        : activePanel === "settings"
-          ? "settings"
-          : mode;
+      : activePanel === "search"
+        ? "search"
+        : activePanel === "playlists"
+          ? "playlists"
+          : activePanel === "settings"
+            ? "settings"
+            : mode;
   const topbarTitle =
     activeView === "player"
       ? "Плеер"
@@ -3460,9 +5134,11 @@ function App() {
         ? "Текст"
         : activeView === "library"
           ? "Библиотека"
-          : activeView === "playlists"
-            ? "Плейлисты"
-            : "Настройки";
+          : activeView === "search"
+            ? "Поиск"
+            : activeView === "playlists"
+              ? "Плейлисты"
+              : "Настройки";
   const topbarSubtitle =
     activeView === "library" && openAlbum
       ? openAlbum.album
@@ -3488,10 +5164,22 @@ function App() {
       applyMode("player");
       return;
     }
+    if (view === "search") {
+      setCreative((previous) => ({
+        ...previous,
+        mode: "everyday",
+        lastEverydayView: "search",
+      }));
+      setActivePanel("search");
+      applyMode("player");
+      return;
+    }
     if (view === "playlists") {
       if (activePanel === "playlists") {
         setOpenPlaylistId(null);
         setAddToPlaylistTrackId(null);
+        setOpenVkPlaylistId(null);
+        setOpenSoundcloudPlaylist(null);
       }
       setCreative((previous) => ({
         ...previous,
@@ -3532,6 +5220,9 @@ function App() {
       const last = creative.lastEverydayView;
       if (last === "library") {
         setActivePanel("library");
+        applyMode("player");
+      } else if (last === "search") {
+        setActivePanel("search");
         applyMode("player");
       } else if (last === "playlists") {
         setActivePanel("playlists");
@@ -3642,6 +5333,7 @@ function App() {
                   currentTrackAlbumKey,
                   artworkByAlbum,
                 )}
+                remoteArtworkUrl={currentRemoteTrack?.artworkUrl ?? null}
                 className="album-mark artwork-dock"
               />
             }
@@ -3654,11 +5346,9 @@ function App() {
             canSeek={canSeek}
             progressRef={progressRef}
             timeRef={timeRef}
-            currentTimeLabel={
-              activeSource === "LIVE"
-                ? formatPlaybackTime(liveStatus?.positionMs)
-                : "00:00"
-            }
+            currentTimeLabel={formatPlaybackTime(
+              activeSource === "LIVE" ? livePositionRef.current : 0,
+            )}
             durationLabel={activeSource === "LIVE" ? durationLabel : "03:00"}
             volume={volume}
             volumeOpen={volumeOpen}
@@ -3671,7 +5361,9 @@ function App() {
             onQueueToggle={toggleQueue}
             onTogglePlay={togglePlay}
             onPrevious={() =>
-              queueControllerRef.current?.previous(liveStatus?.positionMs ?? null)
+              queueControllerRef.current?.previous(
+                livePositionRef.current > 0 ? livePositionRef.current : null,
+              )
             }
             onNext={() => queueControllerRef.current?.next()}
             onToggleShuffle={() => queueControllerRef.current?.toggleShuffleMode()}
@@ -3694,6 +5386,7 @@ function App() {
                 <ArtworkThumb
                   artworkKey={art?.artworkKey ?? null}
                   fallbackArtworkKey={art?.fallbackArtworkKey ?? null}
+                  remoteArtworkUrl={item.track.artworkUrl ?? null}
                   className="artwork-thumb queue-art"
                 />
               );
@@ -3774,6 +5467,45 @@ function App() {
         ) : null}
       </Presence>
 
+      <Presence open={vkPlaylistAddTarget !== null}>
+        {vkPlaylistAddTarget ? (
+          <VkPlaylistAddTracksDialog
+            playlist={vkPlaylistAddTarget}
+            tracks={vkLibraryDoc?.tracks ?? []}
+            pending={vkPlaylistPendingAction === "add-track"}
+            onAdd={(track) => {
+              void addTrackToVkPlaylist(vkPlaylistAddTarget, {
+                ref: vkLibraryTrackAddRef(track),
+                title: track.title,
+              });
+            }}
+            onClose={() => setVkPlaylistAddTracksId(null)}
+          />
+        ) : null}
+      </Presence>
+
+      <Presence open={vkPlaylistModal !== null}>
+        {vkPlaylistModal ? (
+          <PlaylistModal
+            mode={vkPlaylistModal.mode}
+            initialName={
+              vkPlaylistModal.mode === "edit"
+                ? (findVkPlaylist(vkPlaylistsDoc, vkPlaylistModal.playlistId)
+                    ?.title ?? "")
+                : ""
+            }
+            initialDescription={
+              vkPlaylistModal.mode === "edit"
+                ? (findVkPlaylist(vkPlaylistsDoc, vkPlaylistModal.playlistId)
+                    ?.description ?? "")
+                : ""
+            }
+            onSubmit={submitVkPlaylistModal}
+            onClose={() => setVkPlaylistModal(null)}
+          />
+        ) : null}
+      </Presence>
+
       <Presence open={lyricsCandidatesOpen}>
         {lyricsCandidatesOpen ? (
           <LyricsCandidatesDialog
@@ -3784,6 +5516,7 @@ function App() {
             activeId={lyricsActiveCandidateId}
             pinnedId={lyricsPinnedId}
             onSelect={handleSelectLyricsCandidate}
+            busyCandidateId={lyricsCandidateBusyId}
             onRetry={() => void handleSearchLyricsCandidates(true)}
             onClose={handleCloseLyricsCandidates}
           />
@@ -3873,7 +5606,11 @@ function App() {
             <div className="track-card">
               <p className="eyebrow">
                 NOW PLAYING <span>/</span>{" "}
-                {activeSource === "LIVE" ? "LIVE FILE" : "DEMO TRACK"}
+                {activeSource === "LIVE"
+                  ? isRemoteActive
+                    ? "VK STREAM"
+                    : "LIVE FILE"
+                  : "DEMO TRACK"}
               </p>
               {activeSource === "LIVE" ? (
                 <h1 className="track-title track-file-title">{displayTitle}</h1>
@@ -3889,13 +5626,13 @@ function App() {
                 <div className="signal-row">
                   <span>RMS</span>
                   <div className="signal-track">
-                    <i className="signal-fill rms" />
+                    <i className="signal-fill rms" ref={rmsFillRef} />
                   </div>
                 </div>
                 <div className="signal-row">
                   <span>PEAK</span>
                   <div className="signal-track">
-                    <i className="signal-fill peak" />
+                    <i className="signal-fill peak" ref={peakFillRef} />
                   </div>
                 </div>
               </div>
@@ -4049,7 +5786,8 @@ function App() {
           <SectionHeader
             eyebrow={
               <>
-                ЛОКАЛЬНАЯ БИБЛИОТЕКА <span>/</span> {librarySummaryRu(libraryDoc)}
+                БИБЛИОТЕКА <span>/</span>{" "}
+                {librarySummaryRu(libraryDoc, vkLibraryTracks.length)}
               </>
             }
             title="МОЯ МУЗЫКА"
@@ -4117,7 +5855,7 @@ function App() {
             </div>
           )}
 
-          {libraryLoaded && libraryDoc.tracks.length > 0 && (
+          {libraryLoaded && allLibraryTracks.length > 0 && (
             <div className="library-toolbar">
               <div className="library-search-wrap">
                 <span className="library-search-icon" aria-hidden="true">
@@ -4183,6 +5921,70 @@ function App() {
                   ИСПОЛНИТЕЛИ
                 </button>
               </div>
+              <div
+                className="library-provider-filter library-source-filter"
+                role="group"
+                aria-label="Источник музыки"
+              >
+                <button
+                  type="button"
+                  className={libraryProviderFilter === "all" ? "active" : ""}
+                  aria-pressed={libraryProviderFilter === "all"}
+                  onClick={() => setLibraryProviderFilter("all")}
+                >
+                  ВСЁ <span>{librarySourceCounts.all}</span>
+                </button>
+                {LIBRARY_SOURCES.map((source) => (
+                  <button
+                    key={source.id}
+                    type="button"
+                    className={
+                      libraryProviderFilter === source.id ? "active" : ""
+                    }
+                    aria-pressed={libraryProviderFilter === source.id}
+                    onClick={() => setLibraryProviderFilter(source.id)}
+                  >
+                    {source.label}{" "}
+                    <span>{librarySourceCounts[source.id]}</span>
+                  </button>
+                ))}
+              </div>
+              <label className="library-sort-control">
+                <span className="library-toolbar-label">СОРТИРОВКА</span>
+                <select
+                  className="library-sort-select"
+                  aria-label="Сортировка музыки"
+                  value={(() => {
+                    const value = `${librarySort}:${librarySortDirection}`;
+                    return LIBRARY_SORT_OPTIONS.some((o) => o.value === value)
+                      ? value
+                      : "custom";
+                  })()}
+                  onChange={(event) => {
+                    const option = LIBRARY_SORT_OPTIONS.find(
+                      (candidate) => candidate.value === event.target.value,
+                    );
+                    if (option) {
+                      setLibrarySort(option.sortKey);
+                      setLibrarySortDirection(option.direction);
+                    }
+                  }}
+                >
+                  {!LIBRARY_SORT_OPTIONS.some(
+                    (option) =>
+                      option.value === `${librarySort}:${librarySortDirection}`,
+                  ) && (
+                    <option value="custom" disabled>
+                      ТЕКУЩАЯ СОРТИРОВКА
+                    </option>
+                  )}
+                  {LIBRARY_SORT_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
           )}
 
@@ -4222,7 +6024,7 @@ function App() {
                 <span className="library-spinner" aria-hidden="true" />
                 <span>ЗАГРУЖАЕМ БИБЛИОТЕКУ…</span>
               </div>
-            ) : libraryDoc.tracks.length === 0 ? (
+            ) : allLibraryTracks.length === 0 ? (
               libraryError ? (
                 <EmptyState
                   className="compact"
@@ -4243,18 +6045,35 @@ function App() {
                 <EmptyState
                   className="compact"
                   title="БИБЛИОТЕКА ПУСТА"
-                  copy="Добавьте папку с музыкой — KAY просканирует WAV, MP3, FLAC, OGG, M4A, AAC и OPUS."
+                  copy="Добавьте папку с музыкой — KAY просканирует WAV, MP3, FLAC, OGG, M4A, AAC и OPUS — или импортируйте личную библиотеку VK."
                 >
                   <Button onClick={() => void addMusicFolders()}>
                     ДОБАВИТЬ ПАПКУ
                   </Button>
                 </EmptyState>
               )
+            ) : providerFilteredTracks.length === 0 ? (
+              <EmptyState
+                className="compact"
+                title="НЕТ ТРЕКОВ В ВЫБРАННОМ ИСТОЧНИКЕ"
+                copy="В библиотеке есть записи других источников. Переключите фильтр или импортируйте VK."
+              >
+                <Button
+                  variant="ghost"
+                  onClick={() => setLibraryProviderFilter("all")}
+                >
+                  ПОКАЗАТЬ ВСЕ
+                </Button>
+              </EmptyState>
             ) : libraryTracks.length === 0 ? (
               <EmptyState
                 className="compact"
                 title="НИЧЕГО НЕ НАЙДЕНО"
-                copy={`По запросу «${libraryQuery}» ничего нет. Проверьте написание или измените запрос.`}
+                copy={
+                  libraryQuery
+                    ? `По запросу «${libraryQuery}» ничего нет. Проверьте написание или измените запрос.`
+                    : "В выбранном источнике нет подходящих записей."
+                }
               >
                 <Button variant="ghost" onClick={clearLibrarySearch}>
                   СБРОСИТЬ ПОИСК
@@ -4263,15 +6082,16 @@ function App() {
             ) : libraryMode === "tracks" ? (
               <div className="library-table">
                 {renderLibraryTableHead(true)}
-                <ul className="library-list">
-                  {libraryRows.visible.map((track) =>
-                    renderLibraryTrackRow(track, libraryTracks),
-                  )}
-                </ul>
-                {libraryRows.clipped > 0 && (
+                <LibraryTrackList
+                  tracks={libraryTracks}
+                  resetKey={`${libraryMode}|${libraryQuery}|${librarySort}|${librarySortDirection}|${libraryProviderFilter}`}
+                  renderRow={(track, contextTracks) =>
+                    renderLibraryTrackRow(track, contextTracks)
+                  }
+                />
+                {libraryTracks.length > 0 && (
                   <p className="library-status library-table-foot">
-                    ПОКАЗАНО {libraryRows.visible.length} ИЗ{" "}
-                    {libraryRows.total} — УТОЧНИТЕ ПОИСК
+                    ВСЕГО {libraryTracks.length} ТРЕКОВ
                   </p>
                 )}
               </div>
@@ -4343,19 +6163,24 @@ function App() {
                   <div className="library-table no-album album-detail-table">
                     {renderLibraryTableHead(false)}
                     <ul className="library-list">
-                      {openAlbumTracks.map((track) =>
+                      {clipVisibleTracks(openAlbumTracks).visible.map((track) =>
                         renderLibraryTrackRow(track, openAlbumTracks, {
                           showAlbum: false,
                         }),
                       )}
                     </ul>
+                    {openAlbumTracks.length > LIBRARY_RENDER_LIMIT && (
+                      <p className="library-status library-table-foot">
+                        ПОКАЗАНО {LIBRARY_RENDER_LIMIT} ИЗ {openAlbumTracks.length}
+                      </p>
+                    )}
                   </div>
                 </>
               ) : (
                 <div className="library-scroll">
                   {albumGroups.length > 0 ? (
                     <div className="album-grid">
-                      {albumGroups.map((group) => (
+                      {albumGroups.slice(0, LIBRARY_CARD_RENDER_LIMIT).map((group) => (
                         <button
                           key={group.key}
                           type="button"
@@ -4399,6 +6224,11 @@ function App() {
                       В БИБЛИОТЕКЕ ПОКА НЕТ АЛЬБОМОВ С ТЕГОМ АЛЬБОМА.
                     </p>
                   )}
+                  {albumGroups.length > LIBRARY_CARD_RENDER_LIMIT && (
+                    <p className="library-status">
+                      ПОКАЗАНО {LIBRARY_CARD_RENDER_LIMIT} ИЗ {albumGroups.length} — УТОЧНИТЕ ПОИСК
+                    </p>
+                  )}
                   {untaggedTracks.length > 0 && (
                     <div className="untagged-section">
                       <p className="library-section-label">
@@ -4413,12 +6243,17 @@ function App() {
                       <div className="library-table no-album">
                         {renderLibraryTableHead(false)}
                         <ul className="library-list">
-                          {untaggedTracks.map((track) =>
+                          {clipVisibleTracks(untaggedTracks, LIBRARY_CARD_RENDER_LIMIT).visible.map((track) =>
                             renderLibraryTrackRow(track, untaggedTracks, {
                               showAlbum: false,
                             }),
                           )}
                         </ul>
+                        {untaggedTracks.length > LIBRARY_CARD_RENDER_LIMIT && (
+                          <p className="library-status library-table-foot">
+                            ПОКАЗАНО {LIBRARY_CARD_RENDER_LIMIT} ИЗ {untaggedTracks.length} — УТОЧНИТЕ ПОИСК
+                          </p>
+                        )}
                       </div>
                     </div>
                   )}
@@ -4515,16 +6350,21 @@ function App() {
                 <div className="library-table artist-track-table">
                   {renderLibraryTableHead(true)}
                   <ul className="library-list">
-                    {openArtistTracks.map((track) =>
+                    {clipVisibleTracks(openArtistTracks).visible.map((track) =>
                       renderLibraryTrackRow(track, openArtistTracks),
                     )}
                   </ul>
+                  {openArtistTracks.length > LIBRARY_RENDER_LIMIT && (
+                    <p className="library-status library-table-foot">
+                      ПОКАЗАНО {LIBRARY_RENDER_LIMIT} ИЗ {openArtistTracks.length}
+                    </p>
+                  )}
                 </div>
               </>
             ) : (
               <div className="library-scroll">
                 <div className="artist-grid">
-                  {artistGroups.map((group) => (
+                  {artistGroups.slice(0, LIBRARY_CARD_RENDER_LIMIT).map((group) => (
                     <button
                       key={group.key}
                       type="button"
@@ -4563,9 +6403,64 @@ function App() {
                     </button>
                   ))}
                 </div>
+                {artistGroups.length > LIBRARY_CARD_RENDER_LIMIT && (
+                  <p className="library-status">
+                    ПОКАЗАНО {LIBRARY_CARD_RENDER_LIMIT} ИЗ {artistGroups.length} — УТОЧНИТЕ ПОИСК
+                  </p>
+                )}
               </div>
             )}
           </div>
+        </section>
+
+        <section
+          className="mode-layer library-layer search-layer"
+          aria-label="Поиск"
+          hidden={activePanel !== "search"}
+        >
+          <SectionHeader
+            eyebrow={
+              <>
+                ПОИСК <span>/</span> КАТАЛОГИ МУЗЫКАЛЬНЫХ СЕРВИСОВ
+              </>
+            }
+            title="ПОИСК МУЗЫКИ"
+          />
+          <GlobalSearchPanel
+            vkLibraryDocument={vkLibraryDoc}
+            pendingVkActions={vkActionPending}
+            vkCollectionError={vkCollectionError}
+            soundcloudStatus={soundcloudProviderStatus}
+            soundcloudLikedIds={soundcloudLikedIds}
+            onAddToVkMyMusic={(track) => {
+              void addTrackToVkMyMusic(track.track_ref, track.file_id);
+            }}
+            onRemoveFromVkMyMusic={(track) => {
+              void removeTrackFromVkMyMusic(
+                track.track_ref,
+                track.file_id,
+                track.title,
+              );
+            }}
+            onSoundcloudLikeChanged={(trackId, liked) =>
+              setSoundcloudTrackLiked(trackId, liked)
+            }
+            onPlaySnapshots={(snapshots, selectedId) => {
+              registerRemoteSnapshots(snapshots);
+              queueControllerRef.current?.playFromList(snapshots, selectedId);
+            }}
+            onEnqueueSnapshot={(snapshot) => {
+              registerRemoteSnapshots([snapshot]);
+              queueControllerRef.current?.enqueueTracks(
+                [snapshot],
+                "add-to-queue",
+              );
+              pushToastRef.current(`Добавлено в очередь: ${snapshot.title}`);
+            }}
+            onOpenSoundcloudPlaylist={(playlist) => {
+              void openSoundcloudPlaylistDetail(playlist);
+            }}
+          />
         </section>
 
         <section
@@ -4623,6 +6518,135 @@ function App() {
                 playlistsControllerRef.current?.moveEntryIn(openPlaylist.id, entryId, direction)
               }
             />
+          ) : openVkPlaylistId ? (
+            <VkPlaylistDetail
+              playlist={openVkPlaylist}
+              loadingTracks={vkPlaylistTracksLoading}
+              pendingAction={vkPlaylistPendingAction}
+              error={vkPlaylistActionError}
+              currentPath={activeTrackPath}
+              liveActive={activeSource === "LIVE"}
+              onBack={() => setOpenVkPlaylistId(null)}
+              onRefresh={() => {
+                if (openVkPlaylist) {
+                  void syncVkPlaylistTracks(
+                    openVkPlaylist.owner_id,
+                    openVkPlaylist.playlist_id,
+                  );
+                }
+              }}
+              onPlayAll={() => {
+                if (openVkPlaylist) playVkPlaylist(openVkPlaylist);
+              }}
+              onPlayShuffle={() => {
+                if (openVkPlaylist) playVkPlaylist(openVkPlaylist, true);
+              }}
+              onAddToQueue={() => {
+                if (openVkPlaylist) addVkPlaylistToQueue(openVkPlaylist);
+              }}
+              onAddTracks={() => {
+                if (openVkPlaylist) setVkPlaylistAddTracksId(openVkPlaylist.id);
+              }}
+              onEdit={() => {
+                if (openVkPlaylist) {
+                  setVkPlaylistModal({
+                    mode: "edit",
+                    playlistId: openVkPlaylist.id,
+                  });
+                }
+              }}
+              onDelete={() => {
+                if (openVkPlaylist) void deleteVkPlaylist(openVkPlaylist);
+              }}
+              onEntryPlay={(index) => {
+                if (!openVkPlaylist) return;
+                const snapshots = vkPlaylistToSnapshots(openVkPlaylist);
+                const snapshot = snapshots[index];
+                if (!snapshot) return;
+                registerRemoteSnapshots(snapshots);
+                queueControllerRef.current?.playFromList(snapshots, snapshot.id);
+              }}
+              onEntryPlayNext={(index) => {
+                if (!openVkPlaylist) return;
+                const snapshot = vkPlaylistToSnapshots(openVkPlaylist)[index];
+                if (!snapshot) return;
+                registerRemoteSnapshots([snapshot]);
+                queueControllerRef.current?.enqueueTrackNext(snapshot);
+              }}
+              onEntryRemove={(index) => {
+                if (openVkPlaylist) {
+                  void removeTrackFromVkPlaylist(openVkPlaylist, index);
+                }
+              }}
+              onEntryMove={(index, direction) => {
+                if (openVkPlaylist) {
+                  void moveTrackInVkPlaylist(openVkPlaylist, index, direction);
+                }
+              }}
+            />
+          ) : openSoundcloudPlaylist ? (
+            <SoundcloudPlaylistDetail
+              playlist={openSoundcloudPlaylist}
+              loadingTracks={soundcloudPlaylistLoading}
+              error={soundcloudPlaylistError}
+              currentPath={activeTrackPath}
+              liveActive={activeSource === "LIVE"}
+              canDelete={
+                Boolean(soundcloudAuthStatus?.account_id) &&
+                openSoundcloudPlaylist.owner_id ===
+                  soundcloudAuthStatus?.account_id
+              }
+              onBack={() => {
+                setOpenSoundcloudPlaylist(null);
+                setSoundcloudPlaylistError(null);
+              }}
+              onRefresh={() => void refreshSoundcloudPlaylist()}
+              onPlayAll={() => {
+                const snapshots =
+                  soundcloudPlaylistToSnapshots(openSoundcloudPlaylist);
+                if (snapshots.length === 0) return;
+                registerRemoteSnapshots(snapshots);
+                queueControllerRef.current?.playAll(snapshots);
+              }}
+              onPlayShuffle={() => {
+                const snapshots =
+                  soundcloudPlaylistToSnapshots(openSoundcloudPlaylist);
+                if (snapshots.length === 0) return;
+                registerRemoteSnapshots(snapshots);
+                queueControllerRef.current?.playShuffled(snapshots);
+              }}
+              onAddToQueue={() => {
+                const snapshots =
+                  soundcloudPlaylistToSnapshots(openSoundcloudPlaylist);
+                if (snapshots.length === 0) return;
+                registerRemoteSnapshots(snapshots);
+                queueControllerRef.current?.enqueueTracks(
+                  snapshots,
+                  "add-to-queue",
+                );
+                pushToastRef.current(
+                  `Добавлено в очередь: ${openSoundcloudPlaylist.title}`,
+                );
+              }}
+              onDelete={() => void deleteSoundcloudPlaylist(openSoundcloudPlaylist)}
+              onEntryPlay={(index) => {
+                const snapshots =
+                  soundcloudPlaylistToSnapshots(openSoundcloudPlaylist);
+                const snapshot = snapshots[index];
+                if (!snapshot) return;
+                registerRemoteSnapshots(snapshots);
+                queueControllerRef.current?.playFromList(snapshots, snapshot.id);
+              }}
+              onEntryPlayNext={(index) => {
+                const snapshot =
+                  soundcloudPlaylistToSnapshots(openSoundcloudPlaylist)[
+                    index
+                  ];
+                if (!snapshot) return;
+                registerRemoteSnapshots([snapshot]);
+                queueControllerRef.current?.enqueueTrackNext(snapshot);
+              }}
+            />
           ) : (
             <>
               <SectionHeader
@@ -4630,44 +6654,73 @@ function App() {
                   <>
                     ПЛЕЙЛИСТЫ <span>/</span>{" "}
                     {pluralizeRu(
-                      playlistsDoc.playlists.length,
+                      allUnifiedPlaylists.length,
                       "плейлист",
                       "плейлиста",
                       "плейлистов",
                     )}
                   </>
                 }
-                title="МОИ ПЛЕЙЛИСТЫ"
+                title="ВСЕ ПЛЕЙЛИСТЫ"
                 actions={
-                  <>
-                    <label className="playlist-overview-sort">
-                      <span className="playlist-toolbar-label">
-                        СОРТИРОВКА
-                      </span>
-                      <select
-                        className="library-sort-select"
-                        value={playlistOverviewSort}
-                        onChange={(event) =>
-                          setPlaylistOverviewSort(
-                            event.target.value as PlaylistSortKey,
-                          )
-                        }
-                        aria-label="Сортировка плейлистов"
-                      >
-                        <option value="recent">НЕДАВНИЕ</option>
-                        <option value="name">ПО НАЗВАНИЮ</option>
-                        <option value="created">ПО ДАТЕ СОЗДАНИЯ</option>
-                      </select>
-                    </label>
-                    <Button
-                      onClick={() => setPlaylistModal({ mode: "create" })}
-                      disabled={!playlistsWritable}
-                    >
-                      СОЗДАТЬ ПЛЕЙЛИСТ
-                    </Button>
-                  </>
+                  <Button
+                    onClick={() => setPlaylistModal({ mode: "create" })}
+                    disabled={!playlistsWritable}
+                  >
+                    СОЗДАТЬ ПЛЕЙЛИСТ
+                  </Button>
                 }
               />
+
+              <div className="playlist-overview-toolbar">
+                <div
+                  className="library-provider-filter playlist-source-filter"
+                  role="group"
+                  aria-label="Источник плейлистов"
+                >
+                  <button
+                    type="button"
+                    className={playlistSourceFilter === "all" ? "active" : ""}
+                    aria-pressed={playlistSourceFilter === "all"}
+                    onClick={() => setPlaylistSourceFilter("all")}
+                  >
+                    ВСЁ <span>{playlistSourceCounts.all}</span>
+                  </button>
+                  {PLAYLIST_SOURCES.map((source) => (
+                    <button
+                      key={source.id}
+                      type="button"
+                      className={
+                        playlistSourceFilter === source.id ? "active" : ""
+                      }
+                      aria-pressed={playlistSourceFilter === source.id}
+                      onClick={() => setPlaylistSourceFilter(source.id)}
+                    >
+                      {source.label}{" "}
+                      <span>{playlistSourceCounts[source.id]}</span>
+                    </button>
+                  ))}
+                </div>
+                <label className="playlist-overview-sort">
+                  <span className="playlist-toolbar-label">СОРТИРОВКА</span>
+                  <select
+                    className="library-sort-select"
+                    value={playlistOverviewSort}
+                    onChange={(event) =>
+                      setPlaylistOverviewSort(
+                        event.target.value as UnifiedPlaylistSortKey,
+                      )
+                    }
+                    aria-label="Сортировка плейлистов"
+                  >
+                    {UNIFIED_PLAYLIST_SORT_OPTIONS.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
 
               {(playlistsLoadState === "idle" ||
                 playlistsLoadState === "loading") && (
@@ -4713,11 +6766,11 @@ function App() {
 
               {playlistsLoadState !== "idle" &&
               playlistsLoadState !== "loading" &&
-              playlistsDoc.playlists.length === 0 ? (
+              allUnifiedPlaylists.length === 0 ? (
                 <EmptyState
                   className="compact"
                   title="ПЛЕЙЛИСТОВ ПОКА НЕТ"
-                  copy="Создайте первый плейлист и собирайте треки из локальной библиотеки."
+                  copy="Создайте первый плейлист и собирайте треки из библиотеки."
                 >
                   <Button
                     onClick={() => setPlaylistModal({ mode: "create" })}
@@ -4726,35 +6779,69 @@ function App() {
                     СОЗДАТЬ ПЛЕЙЛИСТ
                   </Button>
                 </EmptyState>
-              ) : playlistsDoc.playlists.length > 0 ? (
+              ) : sortedUnifiedPlaylists.length === 0 &&
+                allUnifiedPlaylists.length > 0 ? (
+                <EmptyState
+                  className="compact"
+                  title="НЕТ ПЛЕЙЛИСТОВ В ВЫБРАННОМ ИСТОЧНИКЕ"
+                  copy="Переключите источник или создайте локальный плейлист."
+                >
+                  <Button
+                    variant="ghost"
+                    onClick={() => setPlaylistSourceFilter("all")}
+                  >
+                    ПОКАЗАТЬ ВСЕ
+                  </Button>
+                </EmptyState>
+              ) : (
                 <div className="playlist-grid">
-                  {sortedPlaylists.map((playlist) => {
-                    let totalMs = 0;
-                    for (const entry of playlist.entries) {
-                      const duration = durationsById.get(entry.trackId);
-                      if (
-                        typeof duration === "number" &&
-                        Number.isFinite(duration) &&
-                        duration > 0
-                      ) {
-                        totalMs += duration;
-                      }
-                    }
-                    const artworkTracks = playlist.entries
-                      .slice(0, 4)
-                      .map((entry) => artworkForTrackId(entry.trackId));
+                  {sortedUnifiedPlaylists.map((playlist) => {
+                    const local = playlist.localPlaylist;
+                    const vk = playlist.vkPlaylist;
+                    const sc = playlist.soundcloudPlaylist;
                     return (
                       <button
                         key={playlist.id}
                         type="button"
                         className="playlist-card"
-                        onClick={() => setOpenPlaylistId(playlist.id)}
+                        onClick={() => {
+                          if (local) {
+                            setOpenVkPlaylistId(null);
+                            setOpenSoundcloudPlaylist(null);
+                            setOpenPlaylistId(local.id);
+                          } else if (vk) {
+                            setOpenPlaylistId(null);
+                            setOpenSoundcloudPlaylist(null);
+                            handleOpenVkPlaylist(vk);
+                          } else if (sc) {
+                            setOpenPlaylistId(null);
+                            setOpenVkPlaylistId(null);
+                            void openSoundcloudPlaylistDetail(sc);
+                          }
+                        }}
                         title="Открыть плейлист"
                       >
-                        <PlaylistArtwork
-                          tracks={artworkTracks}
-                          className="playlist-card-art"
-                        />
+                        {local ? (
+                          <PlaylistArtwork
+                            tracks={local.entries
+                              .slice(0, 4)
+                              .map((entry) => artworkForTrackId(entry.trackId))}
+                            className="playlist-card-art"
+                          />
+                        ) : (
+                          <ArtworkThumb
+                            artworkKey={null}
+                            remoteArtworkUrl={playlist.artworkUrl}
+                            className="artwork-thumb playlist-card-art"
+                          />
+                        )}
+                        <span className="playlist-card-head">
+                          <span
+                            className={`playlist-card-source source-${playlist.source}`}
+                          >
+                            {playlistSourceLabel(playlist.source)}
+                          </span>
+                        </span>
                         <span
                           className="playlist-card-name"
                           title={playlist.name}
@@ -4762,14 +6849,19 @@ function App() {
                           {playlist.name}
                         </span>
                         <span className="playlist-card-meta">
-                          {pluralizeRu(
-                            playlist.entries.length,
-                            "трек",
-                            "трека",
-                            "треков",
-                          )}
-                          {totalMs > 0
-                            ? ` · ${formatTotalDuration(totalMs)}`
+                          {playlist.trackCount === null
+                            ? "—"
+                            : pluralizeRu(
+                                playlist.trackCount,
+                                "трек",
+                                "трека",
+                                "треков",
+                              )}
+                        </span>
+                        <span className="playlist-card-date">
+                          ДОБАВЛЕН {formatPlaylistDate(playlist.addedAtMs)}
+                          {playlist.updatedAtMs !== null
+                            ? ` · ИЗМЕНЁН ${formatPlaylistDate(playlist.updatedAtMs)}`
                             : ""}
                         </span>
                         {playlist.description && (
@@ -4784,7 +6876,7 @@ function App() {
                     );
                   })}
                 </div>
-              ) : null}
+              )}
             </>
           )}
         </section>
@@ -4798,6 +6890,51 @@ function App() {
             appearance={appearance}
             onChange={setAppearance}
             onClose={() => setActivePanel(null)}
+            sources={
+              <SourcesPanel
+                vkDocument={vkLibraryDoc}
+                vkLoaded={vkLibraryLoaded}
+                vkImporting={vkLibraryImporting}
+                vkEnriching={vkEnriching}
+                vkEnrichError={vkEnrichError}
+                vkProgress={vkImportProgress}
+                vkError={vkLibraryError}
+                onVkImport={() => void importVkLibrary()}
+                onVkCancel={() => void cancelVkImport()}
+                vkPlaylistsSyncing={vkPlaylistsSyncing}
+                vkPlaylistsError={vkPlaylistsError}
+                onVkPlaylistsSync={() => void syncVkPlaylists()}
+                onVkPlaylistsCreate={() =>
+                  setVkPlaylistModal({ mode: "create" })
+                }
+                soundcloudAuth={soundcloudAuthStatus}
+                soundcloudStatus={soundcloudProviderStatus}
+                soundcloudAuthError={soundcloudAuthError}
+                soundcloudAuthBusy={soundcloudAuthBusy}
+                soundcloudLibraryError={soundcloudLibraryError}
+                soundcloudLibraryLoading={soundcloudLibraryLoading}
+                onSoundcloudConnect={() => void connectSoundcloud()}
+                onSoundcloudCancel={() => void cancelSoundcloudConnect()}
+                onSoundcloudDisconnect={() => void disconnectSoundcloud()}
+                onPlaySoundcloudSnapshots={(snapshots, selectedId) => {
+                  registerRemoteSnapshots(snapshots);
+                  queueControllerRef.current?.playFromList(
+                    snapshots,
+                    selectedId,
+                  );
+                }}
+                onEnqueueSoundcloudTrack={(snapshot) => {
+                  registerRemoteSnapshots([snapshot]);
+                  queueControllerRef.current?.enqueueTracks(
+                    [snapshot],
+                    "add-to-queue",
+                  );
+                  pushToastRef.current(
+                    `Добавлено в очередь: ${snapshot.title}`,
+                  );
+                }}
+              />
+            }
           />
         </section>
       </AppShell>

@@ -6,7 +6,9 @@
 интерфейсе (один Player, одна Queue, одна Library, один Lyrics Engine, один KINETIC).
 
 > **Статус:** активная разработка. Ветка `stable` — стабильный baseline перед этапом подключения
-> внешних музыкальных сервисов. VK-интеграция ещё не начата; внешние провайдеры пока не подключены.
+> внешних музыкальных сервисов. Реализован изолированный read-only Rust VK Provider
+> (VK-WEB-03.1); к Player Core и UI он ещё не подключён, внешние провайдеры в интерфейсе
+> не отображаются.
 
 ---
 
@@ -165,8 +167,9 @@ fixtures/             tone-10s.wav для тестов playback
 - Фильтр в плейлистах/альбомах, виртуализация библиотеки.
 - Эквалайзер и ReplayGain (для локальных файлов), gapless (исследование).
 
-**Ближайший шаг:** I0–I2 (фундамент Provider Layer и Unified Music Model). VK-интеграция пока не
-начата.
+**Ближайший шаг:** развитие VK-интеграции (обложки в Rust-кэш, плейлисты/lyrics, Unified
+Provider Layer I0–I2) и подключение следующих сервисов; Player Core уже принимает `RemoteUri`
+через `docs/REMOTE_PLAYBACK.md`.
 
 ---
 
@@ -194,6 +197,9 @@ cd src-tauri && cargo test   # Rust-тесты (требует GStreamer dev-п�
 
 - [`docs/INTEGRATION_PHILOSOPHY.md`](docs/INTEGRATION_PHILOSOPHY.md) — философия интеграций с
   музыкальными сервисами (редакция 2).
+- [`docs/VK_PROVIDER.md`](docs/VK_PROVIDER.md) — архитектура read-only VK Provider (VK-WEB-03.1).
+- [`docs/REMOTE_PLAYBACK.md`](docs/REMOTE_PLAYBACK.md) — `RemoteUri`, воспроизведение VK через
+  Player Core, stale-guard и PCM/KINETIC (VK-WEB-04).
 - [`docs/LRCLIB_INTEGRATION_PLAN.md`](docs/LRCLIB_INTEGRATION_PLAN.md) — план интеграции LRCLIB.
 - [`docs/STAGE5_REAL_AUDIO_PLAN.md`](docs/STAGE5_REAL_AUDIO_PLAN.md) — план реального аудио-этапа.
 - [`FINAL_RAPORT.md`](FINAL_RAPORT.md) — исторический отчёт этапа Stage 5.
@@ -203,7 +209,8 @@ cd src-tauri && cargo test   # Rust-тесты (требует GStreamer dev-п�
 
 ## Ограничения текущего baseline
 
-- Внешние музыкальные провайдеры не подключены; VK-интеграция не начата.
+- Из внешних сервисов подключён только VK (неофициальный read-only источник, минимальный поиск в
+  Library); другие провайдеры и Unified Provider Layer ещё не реализованы.
 - Очередь не сохраняется между запусками (персистятся только `shuffle/repeat`); нет продолжения
   с места остановки.
 - Нет MPRIS, системного трея, медиа-клавиш и глобальных хоткеев (есть только внутриоконные

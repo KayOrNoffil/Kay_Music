@@ -18,6 +18,13 @@ export interface TrackSnapshot {
   path: string;
   title: string;
   artist: string;
+  /** Optional metadata for remote/provider tracks (local tracks omit these). */
+  album?: string | null;
+  durationMs?: number | null;
+  artworkUrl?: string | null;
+  providerId?: string | null;
+  providerTrackId?: string | null;
+  genre?: string | null;
 }
 
 export interface QueueItem {

@@ -7,7 +7,8 @@ import {
   type LibrarySortKey,
 } from "../player/library.ts";
 
-export const LIBRARY_VIEW_STORAGE_KEY = "kay_library_view_v1";
+export const LIBRARY_VIEW_STORAGE_KEY = "kay_library_view_v2";
+const LEGACY_LIBRARY_VIEW_STORAGE_KEY = "kay_library_view_v1";
 
 export type LibraryViewMode = "tracks" | "albums" | "artists";
 
@@ -32,7 +33,7 @@ const SORT_KEYS: readonly LibrarySortKey[] = [
 const MODES: readonly LibraryViewMode[] = ["tracks", "albums", "artists"];
 
 export function defaultLibraryViewPrefs(): LibraryViewPrefs {
-  return { sortKey: "title", sortDirection: "asc", mode: "tracks" };
+  return { sortKey: "recent", sortDirection: "desc", mode: "tracks" };
 }
 
 function isSortKey(value: unknown): value is LibrarySortKey {
@@ -83,11 +84,18 @@ export function loadLibraryViewPrefs(
     return defaultLibraryViewPrefs();
   }
   try {
-    const raw = target.getItem(LIBRARY_VIEW_STORAGE_KEY);
+    const currentRaw = target.getItem(LIBRARY_VIEW_STORAGE_KEY);
+    const raw = currentRaw ?? target.getItem(LEGACY_LIBRARY_VIEW_STORAGE_KEY);
     if (!raw) {
       return defaultLibraryViewPrefs();
     }
-    return sanitizeLibraryViewPrefs(JSON.parse(raw));
+    const parsed = sanitizeLibraryViewPrefs(JSON.parse(raw));
+    // Migrate the old default (title ascending): the library now opens by
+    // date added (newest first), preserving the chosen view mode.
+    if (currentRaw === null) {
+      return { ...parsed, sortKey: "recent", sortDirection: "desc" };
+    }
+    return parsed;
   } catch {
     return defaultLibraryViewPrefs();
   }

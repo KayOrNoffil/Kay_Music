@@ -90,10 +90,7 @@ impl PlaylistsStore {
         &self.root
     }
 
-    pub fn with_lock<T>(
-        &self,
-        work: impl FnOnce() -> Result<T, String>,
-    ) -> Result<T, String> {
+    pub fn with_lock<T>(&self, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
         let _guard = self
             .gate
             .lock()
@@ -162,9 +159,7 @@ pub fn load(app_data_dir: &Path) -> Result<PlaylistsDocument, PlaylistsStoreErro
 /// Copy the raw playlists file to a verified backup before an explicit reset.
 /// Returns None when there is no file yet. The backup is only reported after
 /// a byte-for-byte read-back check succeeds.
-pub fn backup_corrupted(
-    app_data_dir: &Path,
-) -> Result<Option<PathBuf>, PlaylistsStoreError> {
+pub fn backup_corrupted(app_data_dir: &Path) -> Result<Option<PathBuf>, PlaylistsStoreError> {
     let target = playlists_file_path(app_data_dir);
     let raw = match fs::read(&target) {
         Ok(raw) => raw,
@@ -379,7 +374,10 @@ mod tests {
             .expect("backup succeeds")
             .expect("backup path exists");
         assert_eq!(fs::read(&backup).expect("backup bytes"), raw);
-        assert_eq!(fs::read(dir.join(FILE_NAME)).expect("original still there"), raw);
+        assert_eq!(
+            fs::read(dir.join(FILE_NAME)).expect("original still there"),
+            raw
+        );
         // Explicit reset writes a fresh empty document only after backup.
         save(&dir, &empty_document()).expect("reset save");
         let loaded = load(&dir).expect("fresh document loads");
@@ -425,7 +423,6 @@ mod tests {
         assert_eq!(final_doc.playlists.len(), 2);
         fs::remove_dir_all(&dir).ok();
     }
-
 
     #[test]
     fn legacy_playlist_without_description_loads_with_none() {

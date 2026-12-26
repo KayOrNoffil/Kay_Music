@@ -35,7 +35,7 @@ test("1. Library toolbar: search, clear, Escape, tabs and persisted prefs", () =
     );
   }
   assert.doesNotMatch(appSource, /Избранное|FAVORITES/);
-  assert.match(libraryStorage, /kay_library_view_v1/);
+  assert.match(libraryStorage, /kay_library_view_v2/);
   // Search/clear lives inside the toolbar so the layout doesn't jump.
   assert.match(appCss, /\.library-search-clear\s*\{[\s\S]*?position:\s*absolute/);
 });
@@ -131,7 +131,7 @@ test("5. Albums and Album Detail keep album-only context and play in place", () 
 });
 
 test("6. Artists category uses real metadata and album/artist detail navigation", () => {
-  assert.match(appSource, /buildArtistCollections\(libraryDoc\.tracks\)/);
+  assert.match(appSource, /buildArtistCollections\(providerFilteredTracks\)/);
   assert.match(artistModel, /displayTrack\(track\)\.artist/);
   assert.match(artistModel, /UNKNOWN ARTIST/);
   assert.match(appSource, /className="artist-grid"/);

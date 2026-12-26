@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "./components/Button";
 import {
   ACCENT_PRESETS,
@@ -13,6 +13,8 @@ export interface SettingsPanelProps {
   appearance: AppearanceSettings;
   onChange: (next: AppearanceSettings) => void;
   onClose: () => void;
+  /** Optional source-management sections (VK/SoundCloud connection/import). */
+  sources?: ReactNode;
 }
 
 const THEME_OPTIONS: { value: ThemeName; title: string; description: string }[] = [
@@ -37,6 +39,7 @@ export function SettingsPanel({
   appearance,
   onChange,
   onClose,
+  sources,
 }: SettingsPanelProps) {
   const activeAccentColor = resolveAccentColor(appearance);
   const [draftColor, setDraftColor] = useState(activeAccentColor);
@@ -333,6 +336,8 @@ export function SettingsPanel({
             })}
           </div>
         </section>
+
+        {sources}
       </div>
     </div>
   );

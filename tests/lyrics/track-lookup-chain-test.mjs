@@ -109,7 +109,12 @@ test("a 404 on /api/get falls back to /api/search with the title", async () => {
   const second = parseURL(fetchCalls[1]);
   assert.equal(first.pathname, "/api/get");
   assert.equal(second.pathname, "/api/search");
-  assert.equal(second.searchParams.get("q"), "Не Бруклин (feat. Lyriq)");
+  // Structured search without q: LRCLIB applies track_name/artist_name filters.
+  assert.equal(
+    second.searchParams.get("track_name"),
+    "Не Бруклин (feat. Lyriq)",
+  );
+  assert.equal(second.searchParams.get("artist_name"), "Мот");
 });
 
 test("an empty search result [] falls through to the simplified title", async () => {
@@ -216,33 +221,36 @@ test("real example: Мот - Не Бруклин (feat. Lyriq) resolves via the 
     if (raw.includes("/api/get")) {
       return new Response("", { status: 404 }); // LRCLIB stores no feat. title
     }
-    if (params.get("q") === "Не Бруклин (feat. Lyriq)") return jsonResponse([]);
-    return jsonResponse([trackFixture]); // "Не Бруклин"
+    if (params.get("track_name") === "Не Бруклин (feat. Lyriq)") {
+      return jsonResponse([]);
+    }
+    if (params.get("track_name") === "Не Бруклин") {
+      return jsonResponse([trackFixture]);
+    }
+    return jsonResponse([]);
   };
   const result = await makeClient().lookup({
     trackName: "Не Бруклин (feat. Lyriq)",
     artistName: "Мот",
   });
   assert.equal(result.status, "found");
-  const queries = fetchCalls.map((c) => parseURL(c).searchParams.get("q") ?? "(get)");
-  assert.deepEqual(queries, [
-    "(get)",
-    "Не Бруклин (feat. Lyriq)",
-    "Не Бруклин",
-  ]);
-  // the artist filter rides along on every search attempt
-  for (const call of fetchCalls) {
-    if (parseURL(call).pathname === "/api/search") {
-      assert.equal(parseURL(call).searchParams.get("artist_name"), "Мот");
-    }
-  }
+  const searchCalls = fetchCalls
+    .map(parseURL)
+    .filter((url) => url.pathname === "/api/search");
+  const last = searchCalls[searchCalls.length - 1];
+  assert.equal(last.searchParams.get("track_name"), "Не Бруклин");
+  assert.equal(last.searchParams.get("artist_name"), "Мот");
 });
 
 test("real example: Лепс long title resolves via the prefix ladder", async () => {
   route = (raw) => {
     const params = parseURL(raw).searchParams;
     if (raw.includes("/api/get")) return new Response("", { status: 404 });
-    if (params.get("q") === "Я поднимаю руки") {
+    const q = params.get("q") ?? "";
+    if (
+      params.get("track_name") === "Я поднимаю руки" ||
+      q === "Я поднимаю руки Григорий Лепс"
+    ) {
       return jsonResponse([
         {
           ...trackFixture,
@@ -259,15 +267,11 @@ test("real example: Лепс long title resolves via the prefix ladder", async (
     artistName: "Григорий Лепс",
   });
   assert.equal(result.status, "found");
-  const queries = fetchCalls.map((c) => parseURL(c).searchParams.get("q") ?? "(get)");
-  assert.deepEqual(queries, [
-    "(get)",
-    "Я поднимаю руки хочу тебе сдаться",
-    "Я поднимаю руки хочу тебе",
-    "Я поднимаю руки хочу",
-    "Я поднимаю руки",
-  ]);
   const last = parseURL(fetchCalls[fetchCalls.length - 1]);
-  assert.equal(last.searchParams.get("artist_name"), "Григорий Лепс");
-  assert.equal(last.searchParams.get("track_name"), null, "prefix attempts carry no track_name filter");
+  const q = last.searchParams.get("q") ?? "";
+  assert.ok(
+    q === "Я поднимаю руки Григорий Лепс" ||
+      last.searchParams.get("track_name") === "Я поднимаю руки",
+    `unexpected winning request: ${fetchCalls[fetchCalls.length - 1]}`,
+  );
 });

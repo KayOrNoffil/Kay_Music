@@ -1,4 +1,3 @@
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
@@ -7,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use crate::audio_frame::{AudioFrameSource, PlaybackStatus};
 use crate::gst_pipeline::{BusEvent, GstPipeline};
+use crate::playback_source::{PlaybackSource, RemoteUriSource, redact_urls};
 
 const CONTROL_TICK: Duration = Duration::from_millis(50);
 const STATUS_HEARTBEAT: Duration = Duration::from_secs(1);
@@ -15,14 +15,27 @@ const DEFAULT_VOLUME: f32 = 1.0;
 /// Builds a pipeline for a concrete load attempt. The identity must be handed
 /// to the pipeline so its frames are stamped with the same load id.
 pub type PipelineFactory =
-    Box<dyn Fn(&Path, u64, &str) -> Result<GstPipeline, String> + Send + 'static>;
+    Box<dyn Fn(&PlaybackSource, u64, &str) -> Result<GstPipeline, String> + Send + 'static>;
 pub type StatusEmitter = Box<dyn Fn(&PlaybackStatus) + Send + Sync + 'static>;
+
+/// Completion callback given to a remote retry starter.
+pub type RemoteRetryComplete = Box<dyn FnOnce(Result<RemoteUriSource, String>) + Send + 'static>;
+/// Starts resolving a fresh remote URI for the same track (one retry max)
+/// without touching VK directly from Player Core. The starter performs the
+/// async work on the existing runtime and invokes `complete`; PlaybackService
+/// never blocks and never creates a runtime.
+pub type RemoteRetryFn = Arc<dyn Fn(RemoteRetryComplete) + Send + Sync + 'static>;
 
 enum Command {
     Load {
         load_id: u64,
-        uri: String,
+        source: PlaybackSource,
+        retry: Option<RemoteRetryFn>,
         reply: SyncSender<Result<PlaybackStatus, String>>,
+    },
+    RetryResolved {
+        load_id: u64,
+        result: Result<RemoteUriSource, String>,
     },
     Pause(SyncSender<Result<PlaybackStatus, String>>),
     Resume(SyncSender<Result<PlaybackStatus, String>>),
@@ -61,12 +74,18 @@ impl PlaybackService {
         let latest_load_id = Arc::new(AtomicU64::new(0));
         let actor_latest_load_id = Arc::clone(&latest_load_id);
         let (tx, rx) = mpsc::channel();
+        let actor_tx = tx.clone();
         let join = thread::Builder::new()
             .name("kay-playback-service".to_string())
             .spawn(move || {
                 let mut actor = Actor {
                     pipeline: None,
                     active_load: None,
+                    active_source: None,
+                    retry: None,
+                    retry_used: false,
+                    retry_inflight: false,
+                    tx: actor_tx,
                     factory,
                     emit_status,
                     status: thread_status,
@@ -97,17 +116,43 @@ impl PlaybackService {
         id
     }
 
-    /// Load with an already reserved id (used by the Tauri command so the id
-    /// exists before the blocking task is dispatched).
+    /// True once a newer load id was reserved than `load_id`.
+    pub fn is_superseded(&self, load_id: u64) -> bool {
+        load_id < self.latest_load_id.load(Ordering::SeqCst)
+    }
+
+    /// Load a local file with an already reserved id (used by the Tauri
+    /// command so the id exists before the blocking task is dispatched).
     pub fn load_with_id(&self, load_id: u64, uri: &str) -> Result<PlaybackStatus, String> {
+        self.load_source_with_id(load_id, PlaybackSource::local(uri), None)
+    }
+
+    /// Load any `PlaybackSource` with an already reserved id.
+    pub fn load_source_with_id(
+        &self,
+        load_id: u64,
+        source: PlaybackSource,
+        retry: Option<RemoteRetryFn>,
+    ) -> Result<PlaybackStatus, String> {
         self.request(|reply| Command::Load {
             load_id,
-            uri: uri.to_string(),
+            source,
+            retry,
             reply,
         })
     }
 
-    /// Convenience wrapper for callers that do not pre-reserve an id.
+    /// Load a validated remote URI with stable provider/track identity.
+    pub fn load_remote_with_id(
+        &self,
+        load_id: u64,
+        remote: RemoteUriSource,
+        retry: Option<RemoteRetryFn>,
+    ) -> Result<PlaybackStatus, String> {
+        self.load_source_with_id(load_id, PlaybackSource::remote(remote), retry)
+    }
+
+    /// Convenience wrapper for local callers that do not pre-reserve an id.
     pub fn load(&self, uri: &str) -> Result<PlaybackStatus, String> {
         let load_id = self.reserve_load_id();
         self.load_with_id(load_id, uri)
@@ -176,6 +221,11 @@ struct Actor {
     /// Identity of the pipeline currently installed (or the last failed
     /// attempt, whose error status must stay attributed to that attempt).
     active_load: Option<LoadIdentity>,
+    active_source: Option<PlaybackSource>,
+    retry: Option<RemoteRetryFn>,
+    retry_used: bool,
+    retry_inflight: bool,
+    tx: Sender<Command>,
     factory: PipelineFactory,
     emit_status: StatusEmitter,
     status: Arc<Mutex<PlaybackStatus>>,
@@ -207,9 +257,17 @@ impl Actor {
 
     fn handle(&mut self, command: Command) {
         match command {
-            Command::Load { load_id, uri, reply } => {
-                let result = self.load(load_id, &uri);
+            Command::Load {
+                load_id,
+                source,
+                retry,
+                reply,
+            } => {
+                let result = self.load(load_id, source, retry);
                 let _ = reply.send(result);
+            }
+            Command::RetryResolved { load_id, result } => {
+                self.handle_retry_resolved(load_id, result);
             }
             Command::Pause(reply) => {
                 let result = self.pause();
@@ -235,7 +293,12 @@ impl Actor {
         }
     }
 
-    fn load(&mut self, load_id: u64, uri: &str) -> Result<PlaybackStatus, String> {
+    fn load(
+        &mut self,
+        load_id: u64,
+        source: PlaybackSource,
+        retry: Option<RemoteRetryFn>,
+    ) -> Result<PlaybackStatus, String> {
         // A newer load was already requested before this command reached the
         // actor: it is superseded and must not disturb the active pipeline or
         // publish an error as if it were the current track.
@@ -244,22 +307,29 @@ impl Actor {
         }
 
         self.release_pipeline(true);
+        self.active_source = None;
+        self.retry = None;
+        self.retry_used = false;
+        self.retry_inflight = false;
+
         let identity = LoadIdentity {
             load_id,
-            track_path: uri.to_string(),
+            track_path: source.display_path(),
         };
         self.active_load = Some(identity.clone());
 
-        let path = PathBuf::from(uri);
-        if !path.is_file() {
-            let error = format!("file not found: {uri}");
+        if let Some(path) = source.local_path()
+            && !path.is_file()
+        {
+            let error = format!("file not found: {}", identity.track_path);
             self.publish_error_for(&identity, error.clone());
             return Err(error);
         }
 
-        let mut pipeline = match (self.factory)(&path, load_id, uri) {
+        let mut pipeline = match (self.factory)(&source, load_id, &identity.track_path) {
             Ok(pipeline) => pipeline,
             Err(error) => {
+                let error = redact_urls(&error);
                 self.publish_error_for(&identity, error.clone());
                 return Err(error);
             }
@@ -267,12 +337,14 @@ impl Actor {
 
         if let Err(error) = pipeline.set_volume(f64::from(self.volume)) {
             let _ = pipeline.shutdown(true);
+            let error = redact_urls(&error);
             self.publish_error_for(&identity, error.clone());
             return Err(error);
         }
 
         if let Err(error) = pipeline.play() {
             let _ = pipeline.shutdown(true);
+            let error = redact_urls(&error);
             self.publish_error_for(&identity, error.clone());
             return Err(error);
         }
@@ -285,10 +357,60 @@ impl Actor {
         }
 
         self.pipeline = Some(pipeline);
+        self.active_source = Some(source);
+        self.retry = retry;
         self.playback_sequence = self.playback_sequence.saturating_add(1);
         let status = self.snapshot();
         self.publish(status.clone(), true);
         Ok(status)
+    }
+
+    fn handle_retry_resolved(&mut self, load_id: u64, result: Result<RemoteUriSource, String>) {
+        let is_current = self.retry_inflight
+            && load_id >= self.latest_load_id.load(Ordering::SeqCst)
+            && self
+                .active_load
+                .as_ref()
+                .map(|identity| identity.load_id == load_id)
+                .unwrap_or(false);
+        if !is_current {
+            return;
+        }
+        self.retry_inflight = false;
+        match result {
+            Ok(remote) => {
+                let source = PlaybackSource::remote(remote);
+                let track_path = source.display_path();
+                let mut pipeline = match (self.factory)(&source, load_id, &track_path) {
+                    Ok(pipeline) => pipeline,
+                    Err(error) => {
+                        self.fail(format!("stream retry failed: {}", redact_urls(&error)));
+                        return;
+                    }
+                };
+                if let Err(error) = pipeline.set_volume(f64::from(self.volume)) {
+                    let _ = pipeline.shutdown(true);
+                    self.fail(format!("stream retry failed: {}", redact_urls(&error)));
+                    return;
+                }
+                if let Err(error) = pipeline.play() {
+                    let _ = pipeline.shutdown(true);
+                    self.fail(format!("stream retry failed: {}", redact_urls(&error)));
+                    return;
+                }
+                if load_id < self.latest_load_id.load(Ordering::SeqCst) {
+                    let _ = pipeline.shutdown(true);
+                    return;
+                }
+                self.pipeline = Some(pipeline);
+                self.active_source = Some(source);
+                let status = self.snapshot();
+                self.publish(status, true);
+            }
+            Err(error) => {
+                self.fail(format!("stream retry failed: {}", redact_urls(&error)));
+            }
+        }
     }
 
     fn pause(&mut self) -> Result<PlaybackStatus, String> {
@@ -362,6 +484,10 @@ impl Actor {
             .map(|pipeline| pipeline.emitted_frames())
             .unwrap_or_else(|| self.snapshot().emitted_frames);
         let (load_id, track_path) = self.identity();
+        self.active_source = None;
+        self.retry = None;
+        self.retry_used = false;
+        self.retry_inflight = false;
 
         self.release_pipeline(true);
 
@@ -405,6 +531,9 @@ impl Actor {
         }
 
         if let Some(error) = bus_error {
+            if self.try_retry_remote_stream(&error) {
+                return;
+            }
             self.fail(error);
             return;
         }
@@ -426,6 +555,40 @@ impl Actor {
         self.publish(status, heartbeat_due);
     }
 
+    /// Handles a playback-time HTTP 403/404/410 from GStreamer by asking the
+    /// provider for one fresh URI. The resolve runs on a worker thread so the
+    /// actor keeps handling Pause/Resume/Seek/Stop/new Load commands.
+    fn try_retry_remote_stream(&mut self, error: &str) -> bool {
+        if self.retry_used || self.retry_inflight {
+            return false;
+        }
+        let Some(status) = gstreamer_error_http_status(error) else {
+            return false;
+        };
+        if !matches!(status, 403 | 404 | 410) {
+            return false;
+        }
+        if !matches!(self.active_source, Some(PlaybackSource::RemoteUri(_))) {
+            return false;
+        }
+        let Some(retry) = self.retry.take() else {
+            return false;
+        };
+        let (load_id, _) = self.identity();
+        if load_id == 0 || load_id < self.latest_load_id.load(Ordering::SeqCst) {
+            return false;
+        }
+        self.retry_used = true;
+        self.retry_inflight = true;
+        self.release_pipeline(true);
+        let tx = self.tx.clone();
+        retry(Box::new(move |result| {
+            let result = result.map_err(|error| redact_urls(&error));
+            let _ = tx.send(Command::RetryResolved { load_id, result });
+        }));
+        true
+    }
+
     fn finish_eos(&mut self) {
         let Some(pipeline) = self.pipeline.as_ref() else {
             return;
@@ -438,6 +601,10 @@ impl Actor {
             .or(duration_ms);
         let emitted_frames = pipeline.emitted_frames();
         let (load_id, track_path) = self.identity();
+        self.active_source = None;
+        self.retry = None;
+        self.retry_used = false;
+        self.retry_inflight = false;
 
         self.release_pipeline(false);
 
@@ -459,12 +626,17 @@ impl Actor {
     }
 
     fn fail(&mut self, error: String) {
+        let error = redact_urls(&error);
         let (emitted_frames, duration_ms) = self
             .pipeline
             .as_ref()
             .map(|pipeline| (pipeline.emitted_frames(), pipeline.get_duration()))
             .unwrap_or((0, None));
         let (load_id, track_path) = self.identity();
+        self.active_source = None;
+        self.retry = None;
+        self.retry_used = false;
+        self.retry_inflight = false;
         self.release_pipeline(true);
 
         let status = PlaybackStatus {
@@ -494,6 +666,7 @@ impl Actor {
     /// Publish an error attributed to the *failed load attempt* that caused
     /// it, never to the previously running track's identity or duration.
     fn publish_error_for(&mut self, identity: &LoadIdentity, error: String) {
+        let error = redact_urls(&error);
         let status = PlaybackStatus {
             running: false,
             source: AudioFrameSource::Live,
@@ -584,5 +757,145 @@ fn live_status(
         playback_sequence: sequence,
         load_id,
         track_path,
+    }
+}
+
+/// Extracts the HTTP status reported by GStreamer's souphttpsrc debug string
+/// (`... (403), URL: <url> ...`). Returns `None` when no reliable status is
+/// present, so callers never guess.
+pub fn gstreamer_error_http_status(error: &str) -> Option<u16> {
+    let index = error.find("), URL:")?;
+    let prefix = &error[..index];
+    let open = prefix.rfind('(')?;
+    let digits = prefix[open + 1..].trim();
+    if digits.len() == 3 && digits.chars().all(|ch| ch.is_ascii_digit()) {
+        digits.parse::<u16>().ok()
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn parses_http_status_from_souphttpsrc_debug() {
+        let text = "bus error from src: Could not open resource for reading. ((418), URL: <url> Redirect to: (NULL))";
+        assert_eq!(gstreamer_error_http_status(text), Some(418));
+        let text403 = "bus error: (403), URL: <url> Redirect to: (NULL)";
+        assert_eq!(gstreamer_error_http_status(text403), Some(403));
+        assert_eq!(gstreamer_error_http_status("no status here"), None);
+    }
+
+    #[test]
+    fn remote_retry_is_bounded_to_one_for_403_404_410() {
+        for code in [403_u16, 404, 410] {
+            let calls = Arc::new(AtomicUsize::new(0));
+            let calls_for_retry = Arc::clone(&calls);
+            let (tx, rx) = std::sync::mpsc::channel();
+            let latest_load_id = Arc::new(AtomicU64::new(1));
+            let mut actor = Actor {
+                pipeline: None,
+                active_load: Some(LoadIdentity {
+                    load_id: 1,
+                    track_path: "vk:1:2".to_string(),
+                }),
+                active_source: Some(PlaybackSource::remote(RemoteUriSource::new(
+                    "https://psv4.vkuseraudio.ru/a/file.mp3?siren=1",
+                    "vk",
+                    "1:2",
+                    "vk:1:2",
+                ))),
+                retry: Some(Arc::new(move |complete: RemoteRetryComplete| {
+                    let _ = calls_for_retry.fetch_add(1, Ordering::SeqCst);
+                    complete(Ok(RemoteUriSource::new(
+                        "https://psv4.vkuseraudio.ru/b/file.mp3?siren=1",
+                        "vk",
+                        "1:2",
+                        "vk:1:2",
+                    )));
+                })),
+                retry_used: false,
+                retry_inflight: false,
+                tx,
+                factory: Box::new(|_, _, _| Err("unused".to_string())),
+                emit_status: Box::new(|_| {}),
+                status: Arc::new(Mutex::new(initial_status(1.0))),
+                volume: 1.0,
+                last_status_emit: Instant::now(),
+                playback_sequence: 0,
+                latest_load_id,
+            };
+            let message = format!("bus error: ({code}), URL: <url> Redirect to: (NULL)");
+            assert!(actor.try_retry_remote_stream(&message));
+            assert!(actor.retry_used);
+            assert!(actor.retry_inflight);
+            assert!(
+                !actor.try_retry_remote_stream(&message),
+                "a second retry must never be scheduled"
+            );
+            let command = rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("retry worker message");
+            match command {
+                Command::RetryResolved { load_id, result } => {
+                    assert_eq!(load_id, 1);
+                    assert!(result.is_ok());
+                    actor.handle_retry_resolved(load_id, Err("retry failed".to_string()));
+                }
+                _ => panic!("unexpected command"),
+            }
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            assert!(!actor.retry_inflight);
+            let status = actor.status.lock().expect("status lock").clone();
+            assert!(status.error.is_some());
+            assert!(!status.error.unwrap_or_default().contains("https://"));
+        }
+    }
+
+    #[test]
+    fn non_expiry_and_local_sources_are_not_retried() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let calls_for_retry = Arc::clone(&calls);
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let mut actor = Actor {
+            pipeline: None,
+            active_load: Some(LoadIdentity {
+                load_id: 1,
+                track_path: "vk:1:2".to_string(),
+            }),
+            active_source: Some(PlaybackSource::remote(RemoteUriSource::new(
+                "https://psv4.vkuseraudio.ru/a/file.mp3?siren=1",
+                "vk",
+                "1:2",
+                "vk:1:2",
+            ))),
+            retry: Some(Arc::new(move |complete: RemoteRetryComplete| {
+                let _ = calls_for_retry.fetch_add(1, Ordering::SeqCst);
+                complete(Ok(RemoteUriSource::new(
+                    "https://psv4.vkuseraudio.ru/b/file.mp3?siren=1",
+                    "vk",
+                    "1:2",
+                    "vk:1:2",
+                )));
+            })),
+            retry_used: false,
+            retry_inflight: false,
+            tx,
+            factory: Box::new(|_, _, _| Err("unused".to_string())),
+            emit_status: Box::new(|_| {}),
+            status: Arc::new(Mutex::new(initial_status(1.0))),
+            volume: 1.0,
+            last_status_emit: Instant::now(),
+            playback_sequence: 0,
+            latest_load_id: Arc::new(AtomicU64::new(1)),
+        };
+        assert!(!actor.try_retry_remote_stream("bus error: (418), URL: <url> Redirect to: (NULL)"));
+        assert!(!actor.try_retry_remote_stream("network error without status"));
+        actor.active_source = Some(PlaybackSource::local("/tmp/local.mp3"));
+        assert!(!actor.try_retry_remote_stream("bus error: (403), URL: <url> Redirect to: (NULL)"));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
     }
 }

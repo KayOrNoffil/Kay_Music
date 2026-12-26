@@ -11,9 +11,8 @@ use std::path::PathBuf;
 
 /// File extensions the GStreamer `uridecodebin` pipeline is expected to decode.
 /// Mirrors `src/playback.ts` SUPPORTED_AUDIO_EXTENSIONS.
-pub const SUPPORTED_EXTENSIONS: &[&str] = &[
-    "wav", "mp3", "flac", "ogg", "oga", "m4a", "aac", "opus",
-];
+pub const SUPPORTED_EXTENSIONS: &[&str] =
+    &["wav", "mp3", "flac", "ogg", "oga", "m4a", "aac", "opus"];
 
 /// One discovered audio file, as raw as the filesystem provides.
 /// P4: / are populated by the metadata pass after the walk;
@@ -49,8 +48,7 @@ fn extension_of(path: &Path) -> Option<String> {
 }
 
 fn is_supported(path: &Path) -> bool {
-    extension_of(path)
-        .is_some_and(|ext| SUPPORTED_EXTENSIONS.contains(&ext.as_str()))
+    extension_of(path).is_some_and(|ext| SUPPORTED_EXTENSIONS.contains(&ext.as_str()))
 }
 
 /// Recursively collect supported audio files under `root`.

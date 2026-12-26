@@ -154,7 +154,7 @@ test("D7 searchCandidates uses /api/search camelCase, caches, and supports force
   assert.equal(calls.length, 1);
   const url = new URL(calls[0].url);
   assert.equal(url.pathname, "/api/search");
-  assert.equal(url.searchParams.get("q"), "Stronger");
+  assert.equal(url.searchParams.get("track_name"), "Stronger");
   assert.equal(url.searchParams.get("artist_name"), "Kanye West");
   assert.equal(first.candidates.length, 2);
   assert.equal(first.candidates[0].status, "recommended");
@@ -367,7 +367,10 @@ test("D7 Lyrics screen shows metadata/sync type, candidates, refresh and pin con
   assert.match(candidatesDialog, /LINE SYNC/);
   assert.match(candidatesDialog, /PLAIN TEXT/);
   assert.match(candidatesDialog, /previewLines/);
-  assert.match(candidatesDialog, /disabled=\{rejected\}/);
+  assert.match(candidatesDialog, /disabled=\{busy\}/);
+  assert.match(candidatesDialog, /ВЫБРАТЬ ВРУЧНУЮ/);
+  assert.match(candidatesDialog, /manualLyrics/);
+  assert.match(candidatesDialog, /ТРЕБУЕТ ПРОВЕРКИ/);
   assert.match(candidatesDialog, /ЗАКРЕПЛЁН/);
   assert.match(candidatesDialog, /АКТИВЕН/);
 });
@@ -393,7 +396,8 @@ test("D7 refresh stages candidates without destroying the active lyrics/pin", ()
   const selectStart = searchEnd;
   const selectEnd = appSource.indexOf("const handleClearPinnedLyrics", selectStart);
   const selectFn = appSource.slice(selectStart, selectEnd);
-  assert.match(selectFn, /candidate\.status === "rejected"/);
+  assert.match(selectFn, /getById\(/);
+  assert.match(selectFn, /!candidateData/);
   assert.match(selectFn, /addCacheEntry\(/);
   assert.match(selectFn, /trackId: lrclibId/);
   assert.match(selectFn, /setPinnedLyrics\(context\.identity/);

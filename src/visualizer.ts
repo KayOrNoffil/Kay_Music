@@ -44,7 +44,30 @@ export class KayVisualizer {
   private readonly wave = new Float32Array(WAVE_COUNT);
   private resizeObserver: ResizeObserver | null = null;
   private readonly resizeHandler = (): void => this.resize();
+  // A hidden/minimised window must not keep the canvas loop alive (the audio
+  // frame feed still updates its targets, so resuming is instantaneous).
+  private readonly visibilityHandler = (): void => {
+    if (document.hidden) {
+      this.loop.stop();
+    } else if (this.running && !this.loop.isRunning) {
+      this.lastFrameAt = 0;
+      this.loop.start(this.frame);
+    }
+  };
+  private frameCapFps = 0;
+  private lastDrawnAt = 0;
   private readonly frame = (nowMs: number): void => {
+    // Adaptive cap: when a full-screen panel with backdrop blur covers the
+    // canvas, drawing the animation at 60 fps only feeds a blurred backdrop
+    // that is visually identical at 30 fps — halving canvas + compositor work
+    // while the user browses the library or playlists.
+    if (this.frameCapFps > 0) {
+      const minInterval = 1000 / this.frameCapFps;
+      if (this.lastDrawnAt !== 0 && nowMs - this.lastDrawnAt < minInterval - 1.5) {
+        return;
+      }
+      this.lastDrawnAt = nowMs;
+    }
     const deltaSeconds =
       this.lastFrameAt === 0
         ? 1 / 60
@@ -109,6 +132,7 @@ export class KayVisualizer {
     this.initWave();
     this.resize();
     window.addEventListener("resize", this.resizeHandler);
+    document.addEventListener("visibilitychange", this.visibilityHandler);
     if (typeof ResizeObserver !== "undefined") {
       this.resizeObserver = new ResizeObserver(() => this.resizeHandler());
       this.resizeObserver.observe(canvas);
@@ -120,6 +144,21 @@ export class KayVisualizer {
     return this.rendererKind;
   }
 
+  /**
+   * Optional drawing-rate cap (0 = uncapped / display refresh). Time still
+   * advances per frame; only redundant draws are skipped.
+   */
+  setFrameRateCap(fps: number): void {
+    const next =
+      Number.isFinite(fps) && fps > 0 ? Math.max(15, Math.min(120, fps)) : 0;
+    if (next === this.frameCapFps) {
+      return;
+    }
+    this.frameCapFps = next;
+    this.lastDrawnAt = 0;
+    this.lastFrameAt = 0;
+  }
+
   start(): boolean {
     if (this.running) {
       return false;
@@ -128,6 +167,9 @@ export class KayVisualizer {
     this.running = true;
     this.lastFrameAt = 0;
     this.fpsMeter.reset();
+    if (typeof document !== "undefined" && document.hidden) {
+      return true;
+    }
     return this.loop.start(this.frame);
   }
 
@@ -157,6 +199,7 @@ export class KayVisualizer {
   destroy(): void {
     this.stop();
     window.removeEventListener("resize", this.resizeHandler);
+    document.removeEventListener("visibilitychange", this.visibilityHandler);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
   }

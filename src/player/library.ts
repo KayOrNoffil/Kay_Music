@@ -32,6 +32,43 @@ export interface StoredTrack {
   year?: number | null;
   genre?: string | null;
   artworkKey?: string | null;
+  /** Optional provider fields for imported remote tracks (VK Library). */
+  providerId?: string | null;
+  providerTrackId?: string | null;
+  artworkUrl?: string | null;
+  available?: boolean | null;
+  /** Source-order index for imported provider tracks (0 = newest/first). */
+  sourcePosition?: number | null;
+  /** VK My Music membership (false after removal from VK, record kept). */
+  inMyMusic?: boolean | null;
+  /** VK file fingerprint for matching search results to library copies. */
+  providerFileId?: string | null;
+}
+
+/** True for records imported from a remote provider (currently VK Music). */
+export function isVkStoredTrack(track: Pick<StoredTrack, "providerId" | "path">): boolean {
+  return track.providerId === "vk" || track.path.startsWith("vk:");
+}
+
+export function isSoundcloudStoredTrack(
+  track: Pick<StoredTrack, "providerId" | "path">,
+): boolean {
+  return track.providerId === "soundcloud" || track.path.startsWith("sc:");
+}
+
+export type LibraryTrackSource = "local" | "vk" | "soundcloud";
+
+/** Single place that classifies a record into its provider source. */
+export function libraryTrackSource(
+  track: Pick<StoredTrack, "providerId" | "path">,
+): LibraryTrackSource {
+  if (isVkStoredTrack(track)) {
+    return "vk";
+  }
+  if (isSoundcloudStoredTrack(track)) {
+    return "soundcloud";
+  }
+  return "local";
 }
 
 /** Mirror of `LibraryFolder`. */
@@ -110,8 +147,24 @@ export function formatTrackDuration(durationMs: number | null): string {
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
-/** Normalize a stored track into display data, falling back to the filename. */
-export function displayTrack(track: StoredTrack): TrackDisplay {
+// Performance: display normalization (filename parsing, formatting) is the
+// most-called pure function in the app — every search keystroke touches the
+// whole library several times (rows, albums, artists, queue snapshots).
+// Track objects are immutable in KAY (every update creates a new object), so
+// the normalized result can be memoized by object identity for the lifetime
+// of that record without any invalidation bookkeeping.
+interface NormTrackEntry {
+  display: TrackDisplay;
+  titleLower: string;
+  artistLower: string;
+  albumLower: string;
+  genreLower: string;
+  yearText: string;
+}
+
+const trackEntryCache = new WeakMap<StoredTrack, NormTrackEntry>();
+
+function buildTrackEntry(track: StoredTrack): NormTrackEntry {
   const fileName = fileNameFromPath(track.path);
   const parsed = parseTrackFilename(fileName);
   // P4.2 priority: embedded tags first, filename only fills the gaps.
@@ -121,17 +174,51 @@ export function displayTrack(track: StoredTrack): TrackDisplay {
   const artist = tagArtist || parsed.artist?.trim() || "UNKNOWN ARTIST";
   const album = track.album?.trim() || null;
   const meta = album ? artist + " - " + album : artist;
-  return {
+  const source = libraryTrackSource(track);
+  const isRemote = source !== "local";
+  const display: TrackDisplay = {
     id: track.id,
     title,
     artist,
     album,
     meta,
     durationLabel: formatTrackDuration(track.duration_ms),
-    format: track.extension.toUpperCase(),
-    sizeLabel: formatTrackSize(track.size_bytes),
+    format:
+      source === "vk"
+        ? "VK"
+        : source === "soundcloud"
+          ? "SC"
+          : track.extension.toUpperCase(),
+    sizeLabel: isRemote ? "—" : formatTrackSize(track.size_bytes),
+  };
+  return {
+    display,
+    titleLower: title.toLowerCase(),
+    artistLower: artist.toLowerCase(),
+    albumLower: (album ?? "").toLowerCase(),
+    genreLower: (track.genre ?? "").toLowerCase(),
+    yearText: track.year ? String(track.year) : "",
   };
 }
+
+function trackEntry(track: StoredTrack): NormTrackEntry {
+  const cached = trackEntryCache.get(track);
+  if (cached) {
+    return cached;
+  }
+  const entry = buildTrackEntry(track);
+  trackEntryCache.set(track, entry);
+  return entry;
+}
+
+/** Normalize a stored track into display data, falling back to the filename. */
+export function displayTrack(track: StoredTrack): TrackDisplay {
+  return trackEntry(track).display;
+}
+
+// One collator instance for the whole library pipeline instead of a new
+// Intl.Collator per sort/search call.
+const sortCollator = new Intl.Collator("en", { sensitivity: "base" });
 
 export type LibrarySortKey =
   | "title"
@@ -170,20 +257,18 @@ export function filterAndSortTracks(
   direction?: LibrarySortDirection,
 ): StoredTrack[] {
   const normalizedQuery = query.trim().toLowerCase();
-  const collator = new Intl.Collator("en", { sensitivity: "base" });
-  // Precompute display data once per track (search + comparator reuse it).
-  const entries = tracks.map((track) => ({ track, display: displayTrack(track) }));
+  const collator = sortCollator;
+  // Precompute display + lowercased search fields once per track object
+  // (search + comparator reuse them; repeated keystrokes hit the cache).
+  const entries = tracks.map((track) => ({ track, display: displayTrack(track), norm: trackEntry(track) }));
   const matched = normalizedQuery
-    ? entries.filter(({ track, display }) => {
-        const yearText = track.year ? String(track.year) : "";
-        return (
-          display.title.toLowerCase().includes(normalizedQuery) ||
-          display.artist.toLowerCase().includes(normalizedQuery) ||
-          (display.album ?? "").toLowerCase().includes(normalizedQuery) ||
-          (track.genre ?? "").toLowerCase().includes(normalizedQuery) ||
-          yearText.includes(normalizedQuery)
-        );
-      })
+    ? entries.filter(({ norm }) =>
+        norm.titleLower.includes(normalizedQuery) ||
+        norm.artistLower.includes(normalizedQuery) ||
+        norm.albumLower.includes(normalizedQuery) ||
+        norm.genreLower.includes(normalizedQuery) ||
+        norm.yearText.includes(normalizedQuery),
+      )
     : entries;
   const dir = direction ?? defaultSortDirection(sortKey);
   const factor = dir === "desc" ? -1 : 1;
@@ -225,14 +310,44 @@ export function filterAndSortTracks(
         return byTitle(a, b);
       });
       break;
-    case "recent":
+    case "recent": {
+      // KAY-added date. Unknown dates (e.g. SoundCloud library entries that
+      // have no KAY added timestamp) always sort last in both directions.
+      const knownDate = (track: StoredTrack): number | null =>
+        libraryTrackSource(track) !== "soundcloud" &&
+        typeof track.added_at_ms === "number" &&
+        Number.isFinite(track.added_at_ms) &&
+        track.added_at_ms > 0
+          ? track.added_at_ms
+          : null;
       matched.sort((a, b) => {
-        if (a.track.added_at_ms !== b.track.added_at_ms) {
-          return factor * (a.track.added_at_ms - b.track.added_at_ms);
+        const dateA = knownDate(a.track);
+        const dateB = knownDate(b.track);
+        if (dateA === null && dateB === null) {
+          return byTitle(a, b);
+        }
+        if (dateA === null) return 1;
+        if (dateB === null) return -1;
+        if (dateA !== dateB) {
+          return factor * (dateA - dateB);
+        }
+        const posA =
+          typeof a.track.sourcePosition === "number"
+            ? a.track.sourcePosition
+            : null;
+        const posB =
+          typeof b.track.sourcePosition === "number"
+            ? b.track.sourcePosition
+            : null;
+        if (posA !== null && posB !== null && posA !== posB) {
+          // A single VK import shares one added_at timestamp; lower source
+          // position = appeared earlier in VK's date-added order (newest first).
+          return factor * (posB - posA);
         }
         return byTitle(a, b);
       });
       break;
+    }
   }
   return matched.map((entry) => entry.track);
 }
@@ -330,12 +445,16 @@ export function pluralizeRu(
   return `${count} ${form}`;
 }
 
-/** Localized Library eyebrow: "3 папки · 42 трека". */
-export function librarySummaryRu(document: LibraryDocument): string {
-  return `${pluralizeRu(document.folders.length, "папка", "папки", "папок")} · ${pluralizeRu(
-    document.tracks.length,
+/** Localized Library eyebrow: "3 папки · 42 трека · VK 5". */
+export function librarySummaryRu(
+  document: LibraryDocument,
+  extraVkCount = 0,
+): string {
+  const base = `${pluralizeRu(document.folders.length, "папка", "папки", "папок")} · ${pluralizeRu(
+    document.tracks.length + extraVkCount,
     "трек",
     "трека",
     "треков",
   )}`;
+  return extraVkCount > 0 ? `${base} · VK ${extraVkCount}` : base;
 }

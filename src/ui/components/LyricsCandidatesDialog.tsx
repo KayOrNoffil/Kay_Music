@@ -11,9 +11,11 @@ export interface LyricsCandidateView {
   durationSec: number | null;
   syncType: "word" | "line" | "plain" | "instrumental";
   hasWordSync: boolean;
-  status: "recommended" | "valid" | "alternative" | "rejected";
+  status: "recommended" | "valid" | "alternative" | "review" | "rejected";
   reason?: string;
   previewLines: string[];
+  manualLyrics?: string;
+  confidence?: "confident" | "probable" | "doubtful" | "none";
 }
 
 export interface LyricsCandidatesDialogProps {
@@ -26,12 +28,14 @@ export interface LyricsCandidatesDialogProps {
   onSelect: (candidateId: string) => void;
   onRetry: () => void;
   onClose: () => void;
+  busyCandidateId?: string | null;
 }
 
 const STATUS_LABEL: Record<LyricsCandidateView["status"], string> = {
   recommended: "РЕКОМЕНДУЕМ",
   valid: "ПОДХОДИТ",
   alternative: "АЛЬТЕРНАТИВА",
+  review: "ТРЕБУЕТ ПРОВЕРКИ",
   rejected: "НЕДОСТУПЕН",
 };
 
@@ -65,6 +69,7 @@ export function LyricsCandidatesDialog({
   onSelect,
   onRetry,
   onClose,
+  busyCandidateId = null,
 }: LyricsCandidatesDialogProps) {
   const selectable = candidates.filter(
     (candidate) => candidate.status !== "rejected",
@@ -102,6 +107,9 @@ export function LyricsCandidatesDialog({
           !error &&
           candidates.map((candidate) => {
             const rejected = candidate.status === "rejected";
+            const review = candidate.status === "review";
+            const manualOnly = rejected || review;
+            const busy = busyCandidateId === candidate.id;
             const isActive =
               (candidate.lrclibId && candidate.lrclibId === activeId) ||
               candidate.id === activeId;
@@ -147,23 +155,39 @@ export function LyricsCandidatesDialog({
                     ))}
                   </p>
                 )}
-                {rejected && candidate.reason && (
+                {(rejected || review) && candidate.reason && (
                   <p className="lyrics-candidate-reason">
-                    Причина отклонения: {rejectReasonLabel(candidate.reason)}
+                    {review
+                      ? `Требует проверки: ${rejectReasonLabel(candidate.reason)}`
+                      : `Причина отклонения: ${rejectReasonLabel(candidate.reason)}`}
                   </p>
+                )}
+                {manualOnly && candidate.manualLyrics && (
+                  <details className="lyrics-candidate-manual">
+                    <summary>ПРОСМОТРЕТЬ ТЕКСТ ВРУЧНУЮ</summary>
+                    <pre>{candidate.manualLyrics}</pre>
+                  </details>
                 )}
                 <div className="lyrics-candidate-actions">
                   <Button
-                    variant={candidate.status === "recommended" ? "primary" : "secondary"}
+                    variant={
+                      candidate.status === "recommended"
+                        ? "primary"
+                        : manualOnly
+                          ? "ghost"
+                          : "secondary"
+                    }
                     size="sm"
-                    disabled={rejected}
+                    disabled={busy}
                     onClick={() => onSelect(candidate.id)}
                   >
-                    {rejected
-                      ? "НЕДОСТУПЕН"
+                    {busy
+                      ? "ЗАГРУЗКА…"
                       : isActive
                         ? "ИСПОЛЬЗУЕТСЯ"
-                        : "ВЫБРАТЬ ВАРИАНТ"}
+                        : manualOnly
+                          ? "ВЫБРАТЬ ВРУЧНУЮ"
+                          : "ВЫБРАТЬ ВАРИАНТ"}
                   </Button>
                 </div>
               </div>

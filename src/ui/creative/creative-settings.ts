@@ -25,6 +25,7 @@ export const EVERYDAY_VIEWS = [
   "player",
   "lyrics",
   "library",
+  "search",
   "playlists",
 ] as const;
 export type EverydayView = (typeof EVERYDAY_VIEWS)[number];

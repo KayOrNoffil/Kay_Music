@@ -1,0 +1,12 @@
+[Desktop Entry]
+Categories=AudioVideo;Audio;Player;
+Comment=Local and VK music player with a kinetic visual canvas
+Exec={{exec}}{{exec_arg}}
+GenericName=Music Player
+GenericName[ru]=Музыкальный проигрыватель
+Icon={{icon}}
+MimeType=audio/mpeg;audio/flac;audio/x-vorbis+ogg;audio/mp4;audio/x-wav;
+Name={{name}}
+StartupWMClass={{exec}}
+Terminal=false
+Type=Application

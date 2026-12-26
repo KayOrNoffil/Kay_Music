@@ -230,6 +230,41 @@ test("D6: title and artist respect explicit asc/desc direction", () => {
   );
 });
 
+test("recent sort preserves VK source order when import timestamps match", () => {
+  const imported = [
+    {
+      id: "vk:1:1",
+      path: "vk:1:1",
+      size_bytes: 0,
+      extension: "VK",
+      source_folder: "vk",
+      added_at_ms: 1000,
+      duration_ms: 1000,
+      title: "Alpha",
+      artist: "A",
+      providerId: "vk",
+      sourcePosition: 2,
+    },
+    {
+      id: "vk:1:2",
+      path: "vk:1:2",
+      size_bytes: 0,
+      extension: "VK",
+      source_folder: "vk",
+      added_at_ms: 1000,
+      duration_ms: 1000,
+      title: "Zulu",
+      artist: "B",
+      providerId: "vk",
+      sourcePosition: 0,
+    },
+  ];
+  assert.deepEqual(
+    filterAndSortTracks(imported, "", "recent").map((track) => track.id),
+    ["vk:1:2", "vk:1:1"],
+  );
+});
+
 test("D6: recent sort direction is explicit and newest-first by default", () => {
   const tracks = [
     track({ id: "old", path: "/m/Old.mp3", added_at_ms: 10 }),

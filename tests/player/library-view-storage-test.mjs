@@ -19,13 +19,26 @@ function memoryStorage() {
   };
 }
 
-test("defaults: tracks view sorted by title ascending", () => {
+test("defaults: tracks view sorted by date added, newest first", () => {
   assert.deepEqual(defaultLibraryViewPrefs(), {
-    sortKey: "title",
-    sortDirection: "asc",
+    sortKey: "recent",
+    sortDirection: "desc",
     mode: "tracks",
   });
   assert.deepEqual(loadLibraryViewPrefs(null), defaultLibraryViewPrefs());
+});
+
+test("legacy title-ascending prefs migrate to date-added order preserving mode", () => {
+  const storage = memoryStorage();
+  storage.setItem(
+    "kay_library_view_v1",
+    JSON.stringify({ sortKey: "title", sortDirection: "asc", mode: "albums" }),
+  );
+  assert.deepEqual(loadLibraryViewPrefs(storage), {
+    sortKey: "recent",
+    sortDirection: "desc",
+    mode: "albums",
+  });
 });
 
 test("persisted preferences round-trip", () => {
@@ -56,7 +69,7 @@ test("invalid or corrupted values fall back safely per field", () => {
   });
   assert.deepEqual(
     sanitizeLibraryViewPrefs({ sortKey: "title", sortDirection: "sideways" }),
-    defaultLibraryViewPrefs(),
+    { sortKey: "title", sortDirection: "asc", mode: "tracks" },
   );
   assert.deepEqual(sanitizeLibraryViewPrefs("not an object"), defaultLibraryViewPrefs());
 });
@@ -84,8 +97,8 @@ test("saving sanitizes input before writing", () => {
     storage,
   );
   assert.deepEqual(loadLibraryViewPrefs(storage), {
-    sortKey: "title",
-    sortDirection: "asc",
+    sortKey: "recent",
+    sortDirection: "desc",
     mode: "albums",
   });
 });

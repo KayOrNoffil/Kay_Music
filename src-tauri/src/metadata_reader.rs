@@ -14,10 +14,10 @@ use std::path::{Path, PathBuf};
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::picture::{Picture, PictureType};
 use lofty::prelude::*;
-use lofty::tag::{Tag, ItemKey};
-use std::borrow::Cow;
 use lofty::probe::Probe;
+use lofty::tag::{ItemKey, Tag};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 /// Raw tags of one file. Every field is optional: missing tags are NOT an
 /// error — the resolver falls back to the filename.
@@ -54,7 +54,9 @@ fn year_or_none(tag: &Tag) -> Option<u32> {
     // string. Try both, validate the range so junk never becomes a year.
     if let Some(text) = tag.get_string(ItemKey::Year) {
         let trimmed = text.trim();
-        if let Some(year) = trimmed.get(..4).and_then(|prefix| prefix.parse::<u32>().ok())
+        if let Some(year) = trimmed
+            .get(..4)
+            .and_then(|prefix| prefix.parse::<u32>().ok())
             && (1000..=9999).contains(&year)
         {
             return Some(year);
@@ -74,10 +76,7 @@ pub type ExtractedPicture = (Vec<u8>, String);
 
 /// Extract the front cover (or the first usable picture) as raw bytes.
 /// Oversized and unreadable pictures are skipped defensively.
-pub fn extract_front_cover(
-    pictures: &[Picture],
-    max_bytes: usize,
-) -> Option<(Vec<u8>, String)> {
+pub fn extract_front_cover(pictures: &[Picture], max_bytes: usize) -> Option<(Vec<u8>, String)> {
     let mut fallback: Option<&Picture> = None;
     for picture in pictures {
         if picture.data().is_empty() || picture.data().len() > max_bytes {
@@ -139,7 +138,10 @@ pub fn read_file_tags(
     let mut tags = FileTags::default();
     let mut picture: Option<(Vec<u8>, String)> = None;
 
-    if let Some(tag) = tagged_file.primary_tag().or_else(|| tagged_file.first_tag()) {
+    if let Some(tag) = tagged_file
+        .primary_tag()
+        .or_else(|| tagged_file.first_tag())
+    {
         tags.title = clean_text(tag.title());
         tags.artist = clean_text(tag.artist());
         tags.album = clean_text(tag.album());
@@ -292,7 +294,15 @@ mod tests {
         let path = std::env::temp_dir().join(format!("kay-cover-{}.png", std::process::id()));
         if !path.exists() {
             let output = std::process::Command::new("ffmpeg")
-                .args(["-f", "lavfi", "-i", "color=c=purple:s=64x64:d=0.1", "-frames:v", "1", "-y"])
+                .args([
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=c=purple:s=64x64:d=0.1",
+                    "-frames:v",
+                    "1",
+                    "-y",
+                ])
                 .arg(&path)
                 .output()
                 .expect("cover ffmpeg");
@@ -308,27 +318,45 @@ mod tests {
         }
         let dir = fixture_dir("kay-meta-mp3");
         let cover = cover_png();
-        let file = make_fixture(&dir, "tagged.mp3", &[
-            "-metadata", "title=Neon Sky",
-            "-metadata", "artist=KAY",
-            "-metadata", "album=Violet Static",
-            "-metadata", "album_artist=KAY",
-            "-metadata", "date=2024",
-            "-metadata", "genre=Synthwave",
-            "-metadata", "track=7",
-            "-metadata", "disc=2",
-        ]);
+        let file = make_fixture(
+            &dir,
+            "tagged.mp3",
+            &[
+                "-metadata",
+                "title=Neon Sky",
+                "-metadata",
+                "artist=KAY",
+                "-metadata",
+                "album=Violet Static",
+                "-metadata",
+                "album_artist=KAY",
+                "-metadata",
+                "date=2024",
+                "-metadata",
+                "genre=Synthwave",
+                "-metadata",
+                "track=7",
+                "-metadata",
+                "disc=2",
+            ],
+        );
         // Attach the cover via a second pass (ID3v2 APIC).
         let with_cover = dir.join("tagged-cover.mp3");
         let output = std::process::Command::new("ffmpeg")
-            .args(["-i"]).arg(&file)
-            .args(["-i"]).arg(&cover)
+            .args(["-i"])
+            .arg(&file)
+            .args(["-i"])
+            .arg(&cover)
             .args(["-map", "0:a", "-map", "1:v", "-c:a", "copy", "-c:v", "png"])
             .args(["-metadata:s:v", "title=Album cover", "-id3v2_version", "3"])
             .arg(&with_cover)
             .output()
             .expect("cover attach");
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
 
         let (tags, picture) = read_file_tags(&with_cover, 8 * 1024 * 1024).expect("read tags");
         assert_eq!(tags.title.as_deref(), Some("Neon Sky"));
@@ -339,7 +367,10 @@ mod tests {
         assert_eq!(tags.genre.as_deref(), Some("Synthwave"));
         assert_eq!(tags.track_number, Some(7));
         assert_eq!(tags.disc_number, Some(2));
-        assert!(tags.duration_ms.unwrap_or(0) > 200, "duration from container");
+        assert!(
+            tags.duration_ms.unwrap_or(0) > 200,
+            "duration from container"
+        );
         assert!(picture.is_some(), "embedded cover extracted");
 
         // Cache round-trip.
@@ -349,7 +380,10 @@ mod tests {
         assert!(key.ends_with(&ext));
         assert_eq!(store_artwork(&cache, &data, &ext).expect("dedupe"), key);
         assert_eq!(load_artwork(&cache, &key).expect("load"), data);
-        assert!(load_artwork(&cache, "../escape.png").is_none(), "path escape blocked");
+        assert!(
+            load_artwork(&cache, "../escape.png").is_none(),
+            "path escape blocked"
+        );
 
         fs::remove_dir_all(&dir).ok();
     }
@@ -374,11 +408,18 @@ mod tests {
             return;
         }
         let dir = fixture_dir("kay-meta-flac");
-        let file = make_fixture(&dir, "song.flac", &[
-            "-metadata", "title=Deep Blue",
-            "-metadata", "artist=Lumen",
-            "-metadata", "album=Tides",
-        ]);
+        let file = make_fixture(
+            &dir,
+            "song.flac",
+            &[
+                "-metadata",
+                "title=Deep Blue",
+                "-metadata",
+                "artist=Lumen",
+                "-metadata",
+                "album=Tides",
+            ],
+        );
         let (tags, _) = read_file_tags(&file, 8 * 1024 * 1024).expect("read ok");
         assert_eq!(tags.title.as_deref(), Some("Deep Blue"));
         assert_eq!(tags.artist.as_deref(), Some("Lumen"));
@@ -392,11 +433,19 @@ mod tests {
             return;
         }
         let dir = fixture_dir("kay-meta-misc");
-        let m4a = make_fixture(&dir, "song.m4a", &["-metadata", "title=M4A Song", "-metadata", "artist=Proxy"]);
+        let m4a = make_fixture(
+            &dir,
+            "song.m4a",
+            &["-metadata", "title=M4A Song", "-metadata", "artist=Proxy"],
+        );
         let (tags, _) = read_file_tags(&m4a, 8 * 1024 * 1024).expect("m4a ok");
         assert_eq!(tags.title.as_deref(), Some("M4A Song"));
 
-        let ogg = make_fixture(&dir, "song.ogg", &["-metadata", "title=OGG Song", "-metadata", "artist=Proxy"]);
+        let ogg = make_fixture(
+            &dir,
+            "song.ogg",
+            &["-metadata", "title=OGG Song", "-metadata", "artist=Proxy"],
+        );
         let (tags, _) = read_file_tags(&ogg, 8 * 1024 * 1024).expect("ogg ok");
         assert_eq!(tags.title.as_deref(), Some("OGG Song"));
         fs::remove_dir_all(&dir).ok();
@@ -415,7 +464,10 @@ mod tests {
         // Damaged "audio" file: readable bytes, bogus container.
         let broken = dir.join("broken.mp3");
         fs::write(&broken, b"this is not audio at all").expect("write junk");
-        assert!(read_file_tags(&broken, 8 * 1024 * 1024).is_err(), "bogus container errors");
+        assert!(
+            read_file_tags(&broken, 8 * 1024 * 1024).is_err(),
+            "bogus container errors"
+        );
         fs::remove_dir_all(&dir).ok();
     }
 
@@ -425,8 +477,10 @@ mod tests {
             return;
         }
         let cover = fs::read(cover_png()).expect("cover bytes");
-        let pictures = vec![Picture::from_reader(&mut std::io::Cursor::new(cover.clone()))
-            .expect("valid png parses")];
+        let pictures = vec![
+            Picture::from_reader(&mut std::io::Cursor::new(cover.clone()))
+                .expect("valid png parses"),
+        ];
         assert!(extract_front_cover(&pictures, 8 * 1024 * 1024).is_some());
         // A byte cap smaller than the image skips it defensively.
         assert!(extract_front_cover(&pictures, 10).is_none());

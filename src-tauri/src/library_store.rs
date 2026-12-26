@@ -120,7 +120,10 @@ impl StoredTrack {
 pub fn apply_reread_outcome(
     track: &mut StoredTrack,
     outcome: Result<
-        (crate::metadata_reader::FileTags, Option<crate::metadata_reader::ExtractedPicture>),
+        (
+            crate::metadata_reader::FileTags,
+            Option<crate::metadata_reader::ExtractedPicture>,
+        ),
         String,
     >,
     artwork_cache_dir: &Path,
@@ -164,10 +167,9 @@ impl std::fmt::Display for LibraryStoreError {
             LibraryStoreError::Corrupted { path, error } => {
                 write!(f, "corrupted library file {path}: {error}")
             }
-            LibraryStoreError::UnsupportedSchema { path, version } => write!(
-                f,
-                "unsupported library schema version {version} in {path}"
-            ),
+            LibraryStoreError::UnsupportedSchema { path, version } => {
+                write!(f, "unsupported library schema version {version} in {path}")
+            }
         }
     }
 }
@@ -190,10 +192,7 @@ impl LibraryStore {
         &self.root
     }
 
-    pub fn with_lock<T>(
-        &self,
-        work: impl FnOnce() -> Result<T, String>,
-    ) -> Result<T, String> {
+    pub fn with_lock<T>(&self, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
         let _guard = self
             .gate
             .lock()
@@ -352,7 +351,9 @@ pub fn merge_scan(
                 if let Some((artwork, extension)) = file.artwork.take() {
                     // Artwork failure is non-fatal: the track still imports.
                     if let Ok(key) = crate::metadata_reader::store_artwork(
-                        artwork_cache_dir, &artwork, &extension,
+                        artwork_cache_dir,
+                        &artwork,
+                        &extension,
                     ) {
                         track.artwork_key = Some(key);
                     }
@@ -375,7 +376,10 @@ pub fn merge_scan(
 /// Pure function: returns a new document (or the same instance when the
 /// folder is not part of the library).
 pub fn without_folder(document: &LibraryDocument, folder_path: &str) -> LibraryDocument {
-    let had_folder = document.folders.iter().any(|folder| folder.path == folder_path);
+    let had_folder = document
+        .folders
+        .iter()
+        .any(|folder| folder.path == folder_path);
     let tracks_before = document.tracks.len();
     let tracks: Vec<StoredTrack> = document
         .tracks
@@ -402,8 +406,11 @@ pub fn without_folder(document: &LibraryDocument, folder_path: &str) -> LibraryD
 /// `source_folder`, but the folders list may be missing those entries.
 /// Returns the same instance when nothing needs repairing.
 pub fn with_folders_from_tracks(document: &LibraryDocument) -> LibraryDocument {
-    let known: std::collections::HashSet<&str> =
-        document.folders.iter().map(|folder| folder.path.as_str()).collect();
+    let known: std::collections::HashSet<&str> = document
+        .folders
+        .iter()
+        .map(|folder| folder.path.as_str())
+        .collect();
     let missing: Vec<String> = {
         let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
         let mut list = Vec::new();
@@ -471,10 +478,16 @@ pub fn set_track_duration(
 
 /// Apply a merge to a document. Pure function: returns a new document.
 pub fn apply_merge(document: &LibraryDocument, merge: &ScanMerge) -> LibraryDocument {
-    let removed_ids: std::collections::HashSet<&str> =
-        merge.removed.iter().map(|track| track.id.as_str()).collect();
-    let updated_by_id: std::collections::HashMap<&str, &StoredTrack> =
-        merge.updated.iter().map(|track| (track.id.as_str(), track)).collect();
+    let removed_ids: std::collections::HashSet<&str> = merge
+        .removed
+        .iter()
+        .map(|track| track.id.as_str())
+        .collect();
+    let updated_by_id: std::collections::HashMap<&str, &StoredTrack> = merge
+        .updated
+        .iter()
+        .map(|track| (track.id.as_str(), track))
+        .collect();
     let mut tracks: Vec<StoredTrack> = document
         .tracks
         .iter()
@@ -668,8 +681,14 @@ mod tests {
         let document = LibraryDocument {
             schema_version: LIBRARY_SCHEMA_VERSION,
             folders: vec![
-                LibraryFolder { path: "/music".into(), added_at_ms: 1 },
-                LibraryFolder { path: "/dl".into(), added_at_ms: 2 },
+                LibraryFolder {
+                    path: "/music".into(),
+                    added_at_ms: 1,
+                },
+                LibraryFolder {
+                    path: "/dl".into(),
+                    added_at_ms: 2,
+                },
             ],
             tracks: vec![music, downloads],
         };
@@ -723,8 +742,8 @@ mod tests {
 
 #[cfg(test)]
 mod p4_migration_tests {
-    use super::*;
     use super::tests::{sample_track, temp_dir};
+    use super::*;
 
     /// Pre-P4 library.json (no metadata fields) must keep loading.
     #[test]
@@ -827,8 +846,8 @@ mod p4_migration_tests {
             folders: Vec::new(),
             tracks: vec![first, second],
         };
-        let updated = set_track_duration(&document, "/music/b.mp3", 2222)
-            .expect("duration changes");
+        let updated =
+            set_track_duration(&document, "/music/b.mp3", 2222).expect("duration changes");
         assert_eq!(updated.tracks[0].duration_ms, Some(111));
         assert_eq!(updated.tracks[1].duration_ms, Some(2222));
         assert_eq!(document.tracks[1].duration_ms, None, "input untouched");
@@ -873,8 +892,8 @@ mod p4_migration_tests {
             store1
                 .with_locked_dir(|dir| {
                     let doc = load(dir).map_err(|e| e.to_string())?;
-                    let updated = set_track_duration(&doc, "/music/a.mp3", 1234)
-                        .expect("duration changes");
+                    let updated =
+                        set_track_duration(&doc, "/music/a.mp3", 1234).expect("duration changes");
                     std::thread::sleep(std::time::Duration::from_millis(40));
                     save(dir, &updated).map_err(|e| e.to_string())
                 })
@@ -905,8 +924,8 @@ mod p4_migration_tests {
 
     #[test]
     fn concurrent_scan_and_duration_update_preserve_new_track_and_duration() {
-        use std::sync::{Arc, Barrier};
         use crate::library_scan::DiscoveredFile;
+        use std::sync::{Arc, Barrier};
         let dir = temp_dir("kay-lib-concurrent-scan");
         let document = LibraryDocument {
             schema_version: LIBRARY_SCHEMA_VERSION,
@@ -958,8 +977,8 @@ mod p4_migration_tests {
             store2
                 .with_locked_dir(|dir| {
                     let doc = load(dir).map_err(|e| e.to_string())?;
-                    let updated = set_track_duration(&doc, "/music/a.mp3", 4321)
-                        .expect("duration changes");
+                    let updated =
+                        set_track_duration(&doc, "/music/a.mp3", 4321).expect("duration changes");
                     std::thread::sleep(std::time::Duration::from_millis(15));
                     save(dir, &updated).map_err(|e| e.to_string())
                 })
@@ -1022,8 +1041,8 @@ mod p4_migration_tests {
             store2
                 .with_locked_dir(|dir| {
                     let doc = load(dir).map_err(|e| e.to_string())?;
-                    let updated = set_track_duration(&doc, "/music/a.mp3", 7777)
-                        .expect("duration changes");
+                    let updated =
+                        set_track_duration(&doc, "/music/a.mp3", 7777).expect("duration changes");
                     std::thread::sleep(std::time::Duration::from_millis(5));
                     save(dir, &updated).map_err(|e| e.to_string())
                 })
@@ -1035,15 +1054,18 @@ mod p4_migration_tests {
         let final_doc = load(&dir).expect("final");
         assert_eq!(final_doc.tracks[0].title.as_deref(), Some("Fresh"));
         assert_eq!(final_doc.tracks[0].artist.as_deref(), Some("Artist"));
-        assert_eq!(final_doc.tracks[0].artwork_key.as_deref(), Some("art-1.png"));
+        assert_eq!(
+            final_doc.tracks[0].artwork_key.as_deref(),
+            Some("art-1.png")
+        );
         assert_eq!(final_doc.tracks[0].duration_ms, Some(7777));
         fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn concurrent_scans_do_not_duplicate_tracks() {
-        use std::sync::{Arc, Barrier};
         use crate::library_scan::DiscoveredFile;
+        use std::sync::{Arc, Barrier};
         let dir = temp_dir("kay-lib-concurrent-dupes");
         save(
             &dir,
@@ -1104,8 +1126,6 @@ mod p4_migration_tests {
         fs::remove_dir_all(&dir).ok();
     }
 
-
-
     #[test]
     fn rescan_fills_existing_track_metadata_and_artwork_fill_only() {
         use crate::metadata_reader::FileTags;
@@ -1156,7 +1176,10 @@ mod p4_migration_tests {
         save(&cache_dir.join("lib"), &merged).expect("save");
         let reloaded = load(&cache_dir.join("lib")).expect("reload");
         assert_eq!(reloaded.tracks[0].title.as_deref(), Some("Scanned Title"));
-        assert_eq!(reloaded.tracks[0].artwork_key.as_deref(), Some(artwork_key.as_str()));
+        assert_eq!(
+            reloaded.tracks[0].artwork_key.as_deref(),
+            Some(artwork_key.as_str())
+        );
         fs::remove_dir_all(&cache_dir).ok();
     }
 
@@ -1242,12 +1265,18 @@ mod p4_migration_tests {
                     title: Some(format!("Title {extension}")),
                     ..Default::default()
                 }),
-                artwork: Some((vec![0x89, b'P', b'N', b'G', extension.as_bytes()[0]], "png".into())),
+                artwork: Some((
+                    vec![0x89, b'P', b'N', b'G', extension.as_bytes()[0]],
+                    "png".into(),
+                )),
             }];
             let merge = merge_scan(&document, "/music", &mut files, 10, &cache_dir);
             let merged = apply_merge(&document, &merge);
             let track = &merged.tracks[0];
-            assert_eq!(track.title.as_deref(), Some(format!("Title {extension}").as_str()));
+            assert_eq!(
+                track.title.as_deref(),
+                Some(format!("Title {extension}").as_str())
+            );
             assert!(track.artwork_key.is_some(), "artwork for {extension}");
         }
         fs::remove_dir_all(&cache_dir).ok();
@@ -1270,7 +1299,10 @@ mod p4_migration_tests {
         ));
         apply_reread_outcome(&mut track, outcome, &cache_dir).expect("reread ok");
         assert_eq!(track.title.as_deref(), Some("New"));
-        assert_eq!(track.artwork_key, None, "cover removal must clear stale key");
+        assert_eq!(
+            track.artwork_key, None,
+            "cover removal must clear stale key"
+        );
 
         // Temporary read error: old artwork/tags must remain.
         let mut failing = sample_track("/music/b.mp3");

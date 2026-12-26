@@ -23,7 +23,7 @@ import { AudioReactiveState } from "./audio-reactive-state.ts";
 import { MotionClock } from "./motion-clock.ts";
 import { CameraDirector } from "./camera-director.ts";
 import { SceneComposer } from "./scene-composer.ts";
-import { obbFromWord } from "./geometry.ts";
+import { obbFromWord, type Obb } from "./geometry.ts";
 import type {
   SceneComposition,
   SceneTransition,
@@ -107,6 +107,12 @@ export class KineticController {
   private readonly cameraDirector = new CameraDirector();
 
   private theme: KineticTheme = { ...DEFAULT_KINETIC_THEME };
+  // Serialized theme for the composition lock key; recomputed only when the
+  // theme changes instead of JSON.stringify-ing it 60 times per second.
+  private themeKey = JSON.stringify(DEFAULT_KINETIC_THEME);
+  // Support-word bounds depend only on the locked composition, not on time.
+  private supportBoundsScene: SceneComposition | null = null;
+  private supportBounds: Obb[] = [];
   private track: KineticTrack = emptyTrack();
   private playback: KineticPlayback = emptyPlayback();
   private viewSize: KineticViewSize = { width: 1, height: 1, dpr: 1 };
@@ -163,6 +169,7 @@ export class KineticController {
    */
   setTheme(theme: Partial<KineticTheme>): void {
     this.theme = { ...this.theme, ...theme };
+    this.themeKey = JSON.stringify(this.theme);
     this.lockedScene = null;
     this.lockedKey = "";
     this.outgoingScene = null;
@@ -384,15 +391,7 @@ export class KineticController {
     const audio = this.audio.getState(motionClock.nowMs);
     const scene = this.ensureScene(measureText, audio);
     this.cameraDirector.setViewport(this.viewSize.width, this.viewSize.height);
-    const foreground = scene.layers.find((layer) => layer.kind === "foreground");
-    const supportBounds = (foreground?.words ?? [])
-      .filter(
-        (word) =>
-          word.role === "support" ||
-          word.role === "whisper" ||
-          word.role === "label",
-      )
-      .map((word) => obbFromWord(word));
+    const supportBounds = this.supportBoundsFor(scene);
     this.cameraDirector.aim(
       scene.cameraPlan,
       scene.focalBounds,
@@ -406,6 +405,25 @@ export class KineticController {
     this.advanceTransition(motionClock);
     this.advanceRetiring(motionClock.nowMs);
     return this.buildState(scene, motionClock, audio);
+  }
+
+  // Support-word bounds are derived once per locked composition and reused for
+  // every frame of that line (previously filtered+mapped on every tick).
+  private supportBoundsFor(scene: SceneComposition): Obb[] {
+    if (this.supportBoundsScene === scene) {
+      return this.supportBounds;
+    }
+    const foreground = scene.layers.find((layer) => layer.kind === "foreground");
+    this.supportBoundsScene = scene;
+    this.supportBounds = (foreground?.words ?? [])
+      .filter(
+        (word) =>
+          word.role === "support" ||
+          word.role === "whisper" ||
+          word.role === "label",
+      )
+      .map((word) => obbFromWord(word));
+    return this.supportBounds;
   }
 
   // Build a render state without advancing time. Used by event-driven updates
@@ -429,7 +447,7 @@ export class KineticController {
       this.viewSize.dpr,
       this.reducedMotion ? "reduced" : "motion",
       this.scenePin ?? "auto",
-      JSON.stringify(this.theme),
+      this.themeKey,
     ].join("|");
   }
 

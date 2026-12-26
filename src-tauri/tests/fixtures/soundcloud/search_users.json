@@ -1,0 +1,21 @@
+{
+  "collection": [
+    {
+      "id": 1,
+      "urn": "soundcloud:users:1",
+      "username": "artist_one",
+      "full_name": "Artist One",
+      "permalink_url": "https://soundcloud.com/artist_one",
+      "avatar_url": "https://i1.sndcdn.com/avatars-test-large.jpg",
+      "description": "bio",
+      "followers_count": 10,
+      "track_count": 3,
+      "playlist_count": 1,
+      "city": "Berlin",
+      "country_code": "DE",
+      "verified": true
+    },
+    { "id": 2, "username": "artist_two" }
+  ],
+  "next_href": null
+}

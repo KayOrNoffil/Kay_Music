@@ -9,12 +9,14 @@ import {
   LyricsIcon,
   PlayerIcon,
   PlaylistsIcon,
+  SearchIcon,
 } from "./icons";
 
 export type ShellNavView =
   | "player"
   | "lyrics"
   | "library"
+  | "search"
   | "playlists"
   | "kinetic";
 
@@ -34,6 +36,7 @@ const NAV_ITEMS: {
 }[] = [
   { id: "player", label: "Плеер", icon: <PlayerIcon /> },
   { id: "library", label: "Библиотека", icon: <LibraryIcon /> },
+  { id: "search", label: "Поиск", icon: <SearchIcon /> },
   { id: "playlists", label: "Плейлисты", icon: <PlaylistsIcon /> },
   { id: "lyrics", label: "Текст", icon: <LyricsIcon /> },
   { id: "kinetic", label: "KINETIC", icon: <KineticIcon /> },

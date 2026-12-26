@@ -5,6 +5,11 @@
 
 import { parseLrc } from './lrc-parser';
 import { simplifySearchTitle } from './track-metadata';
+import {
+  matchArtistNames,
+  artistPrimarySegment as artistPrimarySegmentNormalized,
+  type ArtistMatchQuality,
+} from './artist-matching';
 import { LineData, type LyricsData } from './types';
 import { validateSyncedLyricsTiming } from './lyrics-sync-validation.ts';
 
@@ -143,11 +148,54 @@ const VERSION_MARKERS = new Set([
   "sped",
   "nightcore",
   "reprise",
+  // Non-content edition/label words found in streaming metadata.
+  "official",
+  "video",
+  "audio",
+  "lyrics",
+  "lyric",
+  "hd",
+  "hq",
+  "explicit",
+  "clean",
+  "mono",
+  "stereo",
+  "deluxe",
+  "bonus",
+  "original",
+  "album",
+  "single",
+  "clip",
+  "4k",
+  "full",
 ]);
 
-// Remasters usually keep the lyrics of the original recording; they are
+// Edition/label words keep the same lyrics as the original recording; they are
 // stripped from the base title but do not by themselves reject a candidate.
-const NON_CONTENT_VERSION_MARKERS = new Set(["remaster", "remastered"]);
+// "live", "remix", "edit", "cover" etc. stay significant and are still compared.
+const NON_CONTENT_VERSION_MARKERS = new Set([
+  "remaster",
+  "remastered",
+  "official",
+  "video",
+  "audio",
+  "lyrics",
+  "lyric",
+  "hd",
+  "hq",
+  "explicit",
+  "clean",
+  "mono",
+  "stereo",
+  "deluxe",
+  "bonus",
+  "original",
+  "album",
+  "single",
+  "clip",
+  "4k",
+  "full",
+]);
 
 /** Unicode-aware matching normalization (preserves all scripts). */
 export function normalizeForMatch(value: unknown): string {
@@ -240,44 +288,105 @@ function sameStringSet(a: readonly string[], b: readonly string[]): boolean {
   return a.every((item) => setB.has(item));
 }
 
+export type MatchConfidence = "confident" | "probable" | "doubtful" | "none";
+
 export interface CandidateMatchResult {
   matched: boolean;
   score: number;
   reason?: string;
   normalized: LRCLIBResponse;
-  titleQuality?: "exact" | "prefix";
+  titleQuality?: "exact" | "prefix" | "fuzzy";
   artistQuality?: "exact" | "primary" | "none";
+  artistMatchQuality?: ArtistMatchQuality;
   durationDiffSec?: number | null;
   markersExact?: boolean;
+  titleSimilarity?: number;
+  confidence?: MatchConfidence;
+  /** Plausible enough to show for manual review (never auto-applied). */
+  potential?: boolean;
+  albumMatch?: boolean;
 }
 
 function rejectMatch(
   normalized: LRCLIBResponse,
   reason: string,
+  extra: Partial<CandidateMatchResult> = {},
 ): CandidateMatchResult {
   return {
     matched: false,
     score: Number.NEGATIVE_INFINITY,
     reason,
     normalized,
+    confidence: extra.potential ? "doubtful" : "none",
+    ...extra,
   };
 }
 
 /** Primary artist segment before featured-artist separators. */
 export function artistPrimarySegment(raw: unknown): string {
-  const text = String(raw ?? "")
-    .normalize("NFC")
-    .replace(/[’‘`´]/g, "")
-    .replace(/&/g, " and ");
-  const primary =
-    text.split(/\s*(?:;|\/|\bfeat\.?\b|\bft\.?\b|\bwith\b)\s*/iu)[0] ?? "";
-  return normalizeForMatch(primary);
+  return artistPrimarySegmentNormalized(raw);
+}
+
+const TITLE_FUZZY_AUTO_MIN = 0.82;
+const TITLE_FUZZY_REVIEW_MIN = 0.35;
+
+function compactMatchText(value: string): string {
+  return value.replace(/\s+/g, "");
+}
+
+function editDistanceRatio(a: string, b: string): number {
+  if (!a && !b) return 1;
+  const maxLen = Math.max(a.length, b.length);
+  if (maxLen === 0) return 1;
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      current[j] = Math.min(
+        previous[j] + 1,
+        current[j - 1] + 1,
+        previous[j - 1] + cost,
+      );
+    }
+    previous = current;
+  }
+  return 1 - previous[b.length] / maxLen;
+}
+
+/**
+ * Title similarity for already-normalized base titles (punctuation/case and
+ * edition markers removed). Combines token Dice overlap and compact edit
+ * similarity; returns 1 for identical normalized titles.
+ */
+export function titleSimilarity(a: string, b: string): number {
+  const left = normalizeForMatch(a);
+  const right = normalizeForMatch(b);
+  if (!left || !right) return 0;
+  if (left === right) return 1;
+  const leftTokens = left.split(" ").filter(Boolean);
+  const rightTokens = right.split(" ").filter(Boolean);
+  const setRight = new Set(rightTokens);
+  let overlap = 0;
+  for (const token of leftTokens) {
+    if (setRight.has(token)) overlap += 1;
+  }
+  const dice =
+    leftTokens.length + rightTokens.length > 0
+      ? (2 * overlap) / (leftTokens.length + rightTokens.length)
+      : 0;
+  const editRatio = editDistanceRatio(
+    compactMatchText(left),
+    compactMatchText(right),
+  );
+  return Math.max(dice, editRatio);
 }
 
 /**
  * Hard match gates + score for one LRCLIB candidate.
  * Artist/title/version/duration mismatches return matched=false instead of
- * relying on a high score to outrank a wrong result.
+ * relying on a high score to outrank a wrong result. Candidates that fail a
+ * strict gate can still be flagged as `potential` (manual review only).
  */
 export function evaluateSearchCandidateMatch(
   options: LookupOptions,
@@ -291,7 +400,37 @@ export function evaluateSearchCandidateMatch(
   if (!sameStringSet(req.significantMarkers, res.significantMarkers)) {
     return rejectMatch(normalized, "version-mismatch");
   }
-  let titleQuality: "exact" | "prefix";
+
+  // Artist gate first: fuzzy artist similarity is never an auto-match.
+  let artistQuality: "exact" | "primary" | "none" = "none";
+  let artistMatchQuality: ArtistMatchQuality = "none";
+  let artistConfident = false;
+  if (options.artistName && options.artistName.trim()) {
+    const resArtist = normalizeForMatch(normalized.artistName ?? "");
+    if (!resArtist) {
+      return rejectMatch(normalized, "artist-missing");
+    }
+    const artistMatch = matchArtistNames(
+      options.artistName,
+      normalized.artistName ?? "",
+    );
+    artistMatchQuality = artistMatch.quality;
+    if (!artistMatch.confident) {
+      return rejectMatch(normalized, "artist-mismatch", {
+        artistMatchQuality,
+        potential: false,
+      });
+    }
+    artistConfident = true;
+    artistQuality =
+      normalizeForMatch(options.artistName) ===
+      normalizeForMatch(normalized.artistName ?? "")
+        ? "exact"
+        : "primary";
+  }
+
+  let titleQuality: "exact" | "prefix" | "fuzzy";
+  let similarity = 1;
   if (req.base === res.base) {
     titleQuality = "exact";
   } else if (
@@ -300,60 +439,80 @@ export function evaluateSearchCandidateMatch(
     res.tokens.length >= Math.ceil(req.tokens.length * 0.5)
   ) {
     titleQuality = "prefix";
+    similarity = titleSimilarity(req.base, res.base);
   } else {
-    return rejectMatch(normalized, "title-mismatch");
-  }
-  const markersExact = sameStringSet(req.markers, res.markers);
-  let score = titleQuality === "exact" ? 20 : 12;
-  if (markersExact) score += 3;
-
-  let artistQuality: "exact" | "primary" | "none" = "none";
-  if (options.artistName && options.artistName.trim()) {
-    const reqArtist = normalizeForMatch(options.artistName);
-    const resArtist = normalizeForMatch(normalized.artistName ?? "");
-    if (!reqArtist || !resArtist) {
-      return rejectMatch(normalized, "artist-missing");
-    }
-    if (reqArtist === resArtist) {
-      artistQuality = "exact";
-      score += 15;
+    similarity = titleSimilarity(req.base, res.base);
+    if (similarity >= TITLE_FUZZY_AUTO_MIN) {
+      titleQuality = "fuzzy";
     } else {
-      const connectorFree = (value: string) =>
-        value
-          .split(" ")
-          .filter((token) => !["and", "feat", "ft", "with"].includes(token))
-          .sort()
-          .join(" ");
-      if (
-        connectorFree(reqArtist).length > 0 &&
-        connectorFree(reqArtist) === connectorFree(resArtist)
-      ) {
-        artistQuality = "exact";
-        score += 14;
-      } else {
-        const reqPrimary = artistPrimarySegment(options.artistName);
-        const resPrimary = artistPrimarySegment(normalized.artistName ?? "");
-        if (reqPrimary && resPrimary && reqPrimary === resPrimary) {
-          artistQuality = "primary";
-          score += 10;
-        } else {
-          return rejectMatch(normalized, "artist-mismatch");
-        }
-      }
+      const potential =
+        artistConfident && similarity >= TITLE_FUZZY_REVIEW_MIN;
+      return rejectMatch(normalized, "title-mismatch", {
+        artistQuality,
+        artistMatchQuality,
+        titleSimilarity: similarity,
+        potential,
+      });
     }
   }
 
   const reqDur = durationMsToSeconds(options.durationMs);
-  const resDur = typeof normalized.duration === "number" ? normalized.duration : null;
+  const resDur =
+    typeof normalized.duration === "number" ? normalized.duration : null;
   let durationDiffSec: number | null = null;
+  let durationWithin = true;
   if (reqDur !== null && resDur !== null) {
     const diff = Math.abs(reqDur - resDur);
     durationDiffSec = diff;
-    if (diff > durationMatchToleranceSec(reqDur)) {
-      return rejectMatch(normalized, "duration-mismatch");
+    durationWithin = diff <= durationMatchToleranceSec(reqDur);
+    if (!durationWithin) {
+      return rejectMatch(normalized, "duration-mismatch", {
+        titleQuality,
+        artistQuality,
+        artistMatchQuality,
+        titleSimilarity: similarity,
+        durationDiffSec,
+        potential: false,
+      });
     }
-    score += diff <= DURATION_MATCH_TOLERANCE_SEC ? 8 : 4;
   }
+
+  const albumMatch = albumNamesMatch(options.albumName, normalized.albumName);
+  if (titleQuality === "fuzzy") {
+    const supported =
+      artistConfident &&
+      ((durationDiffSec !== null && durationWithin) ||
+        (durationDiffSec === null && albumMatch)) &&
+      (similarity >= 0.9 || durationDiffSec !== null);
+    if (!supported) {
+      return rejectMatch(normalized, "title-mismatch", {
+        artistQuality,
+        artistMatchQuality,
+        titleSimilarity: similarity,
+        durationDiffSec,
+        potential: artistConfident,
+      });
+    }
+  }
+
+  const markersExact = sameStringSet(req.markers, res.markers);
+  let score =
+    titleQuality === "exact"
+      ? 20
+      : titleQuality === "prefix"
+        ? 12
+        : 10 + Math.round(similarity * 6);
+  if (markersExact) score += 3;
+  if (artistConfident) {
+    if (artistMatchQuality === "exact") score += 15;
+    else if (artistMatchQuality === "alias") score += 13;
+    else score += 10;
+  }
+  if (durationDiffSec !== null) {
+    score +=
+      durationDiffSec <= DURATION_MATCH_TOLERANCE_SEC ? 8 : 4;
+  }
+  if (albumMatch) score += 3;
 
   const hasLyrics =
     (normalized.plainLyrics ?? "").trim().length > 0 ||
@@ -361,15 +520,36 @@ export function evaluateSearchCandidateMatch(
   if (hasLyrics) score += 10;
   else if (normalized.instrumental === true) score += 2;
 
+  const confidence: MatchConfidence =
+    titleQuality === "fuzzy"
+      ? "probable"
+      : score >= 45
+        ? "confident"
+        : score >= 32
+          ? "probable"
+          : "doubtful";
+
   return {
     matched: true,
     score,
     normalized,
     titleQuality,
     artistQuality,
+    artistMatchQuality,
     durationDiffSec,
     markersExact,
+    titleSimilarity: similarity,
+    confidence,
+    albumMatch,
   };
+}
+
+function albumNamesMatch(requestAlbum: unknown, responseAlbum: unknown): boolean {
+  const a = normalizeForMatch(requestAlbum);
+  const b = normalizeForMatch(responseAlbum);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  return titleSimilarity(a, b) >= 0.9;
 }
 
 /** Score one LRCLIB search candidate; rejected candidates get -Infinity. */
@@ -445,6 +625,40 @@ function prepareCandidate(options: LookupOptions, raw: any): PreparedCandidate {
   return { ok: true, score, data, raw: response };
 }
 
+/** Build lyrics data for an explicitly selected LRCLIB id (no match gates). */
+function prepareManualLyrics(raw: any, id: string): MappedLyricsData | null {
+  const response = normalizeLrclibResponse(raw);
+  let plain = (response.plainLyrics ?? "").trim();
+  let lines: LineData[] = [];
+  let hasWordSync = false;
+  if (response.syncedLyrics && response.syncedLyrics.length > 0) {
+    const parsed = parseLrc(response.syncedLyrics);
+    const validation = validateSyncedLyricsTiming(
+      parsed.lines,
+      typeof response.duration === "number" ? response.duration : undefined,
+    );
+    if (validation.valid) {
+      lines = parsed.lines;
+      hasWordSync = parsed.hasWordTimestamps;
+    }
+    if (!plain) plain = parsed.plain.trim();
+  }
+  if (!plain && lines.length === 0 && response.instrumental !== true) {
+    return null;
+  }
+  return {
+    plain,
+    lines,
+    lyricsfile: response.lyricsfile,
+    source: "LRCLIB",
+    trackId: id,
+    retrievedAt: Date.now(),
+    cacheStatus: "fresh",
+    instrumental: response.instrumental === true,
+    hasWordSync,
+  };
+}
+
 function candidateSignature(candidate: MappedCandidateOk): string {
   // Equal lyrics are equivalent duplicates (pick one deterministically).
   // Different lyrics at the same score are ambiguous.
@@ -490,6 +704,7 @@ export type LyricsCandidateStatus =
   | "recommended"
   | "valid"
   | "alternative"
+  | "review"
   | "rejected";
 
 export type LyricsCandidateSyncType = "word" | "line" | "plain" | "instrumental";
@@ -508,6 +723,9 @@ export interface LyricsCandidateItem {
   reason?: string;
   previewLines: string[];
   data?: LyricsData;
+  /** Full plain text for manual viewing even when not auto-matchable. */
+  manualLyrics?: string;
+  confidence?: MatchConfidence;
 }
 
 export interface LyricsCandidateSearchResult {
@@ -565,6 +783,10 @@ export function buildLyricsCandidates(
     let data: LyricsData | undefined;
     let reason: string | undefined;
     let score = evaluation.matched ? evaluation.score : Number.NEGATIVE_INFINITY;
+    let manualLyrics = (normalized.plainLyrics ?? "").trim();
+    if (!manualLyrics && normalized.syncedLyrics) {
+      manualLyrics = parseLrc(normalized.syncedLyrics).plain.trim();
+    }
     if (prepared.ok) {
       data = {
         plain: prepared.data.plain,
@@ -608,11 +830,13 @@ export function buildLyricsCandidates(
         typeof normalized.duration === "number" ? normalized.duration : null,
       syncType,
       hasWordSync,
-      status: prepared.ok ? "valid" : "rejected",
+      status: prepared.ok ? "valid" : evaluation.potential ? "review" : "rejected",
       score,
       reason,
       previewLines: candidatePreviewLines(raw, normalized),
       data,
+      manualLyrics: manualLyrics || undefined,
+      confidence: evaluation.confidence,
     };
   });
 
@@ -630,11 +854,10 @@ export function buildLyricsCandidates(
     const recommended = valid[0];
     recommended.status = "recommended";
     const recBase = titleVersionInfo(recommended.trackName).base;
-    const recArtist = normalizeForMatch(recommended.artistName);
     for (const item of valid.slice(1)) {
       const sameCore =
         titleVersionInfo(item.trackName).base === recBase &&
-        normalizeForMatch(item.artistName) === recArtist &&
+        matchArtistNames(item.artistName, recommended.artistName).confident &&
         (recommended.durationSec === null ||
           item.durationSec === null ||
           Math.abs(recommended.durationSec - item.durationSec) <=
@@ -989,55 +1212,96 @@ export class LRCLIBClient {
     const title = normalizeTrackName(options.trackName);
     const base = 'https://lrclib.net/api';
     const attempts: string[] = [];
+    const add = (path: string) => {
+      if (!attempts.includes(path)) attempts.push(path);
+    };
+    const artist = options.artistName?.trim();
+    const simplified = simplifySearchTitle(title);
+    const titles = [title];
+    if (simplified.toLowerCase() !== title.toLowerCase()) titles.push(simplified);
+    // Edition words ("Official Video", "Remastered", ...) are removed from
+    // the search query too, not only from the match key: LRCLIB indexes the
+    // clean track name, so querying "Wolves (Official Video)" finds nothing.
+    const baseTitle = titleVersionInfo(title).base;
+    if (
+      baseTitle &&
+      !titles.some((value) => value.toLowerCase() === baseTitle.toLowerCase())
+    ) {
+      titles.push(baseTitle);
+    }
+    let prefixBase = titles[titles.length - 1];
+    const prefixes: string[] = [];
+    for (let drop = 0; drop < 3; drop += 1) {
+      const words = prefixBase.split(/\s+/).filter(Boolean);
+      if (words.length <= 2) break;
+      prefixBase = words.slice(0, -1).join(' ');
+      if (!titles.some((q) => q.toLowerCase() === prefixBase.toLowerCase())) {
+        prefixes.push(prefixBase);
+      }
+    }
 
-    if (options.artistName) {
+    // 1. Structured /api/get (only possible with an artist).
+    if (artist) {
       const params = new URLSearchParams();
       params.append('track_name', title);
-      params.append('artist_name', options.artistName);
+      params.append('artist_name', artist);
       if (options.albumName) params.append('album_name', options.albumName);
       const durationSeconds = durationMsToSeconds(options.durationMs);
       if (durationSeconds !== null) {
         params.append('duration', String(Math.round(durationSeconds)));
       }
-      attempts.push(`${base}/get?${params.toString()}`);
+      add(`${base}/get?${params.toString()}`);
     }
 
-    // Query ladder for /api/search. LRCLIB matches indexed names, so guest
-    // markers and trailing words that are not part of the stored title break
-    // the match ("Я поднимаю руки хочу тебе сдаться" is indexed as
-    // "Я поднимаю руки"). The ladder only simplifies the QUERY — the metadata
-    // shown to the user is never rewritten. Recall rises with each step:
-    // artist-filtered exact title, artist-filtered simplified title, then
-    // trailing-word prefixes without filters.
-    const queries: string[] = [title];
-    const simplified = simplifySearchTitle(title);
-    if (simplified.toLowerCase() !== title.toLowerCase()) {
-      queries.push(simplified);
-    }
-    let prefixBase = queries[queries.length - 1];
-    for (let drop = 0; drop < 3; drop += 1) {
-      const words = prefixBase.split(/\s+/).filter(Boolean);
-      if (words.length <= 2) break;
-      prefixBase = words.slice(0, -1).join(' ');
-      if (!queries.some((q) => q.toLowerCase() === prefixBase.toLowerCase())) {
-        queries.push(prefixBase);
+    // 2. Structured /api/search WITHOUT q: LRCLIB applies track_name and
+    // artist_name filters in this mode. With q= present the API ignores the
+    // structured filters and returns unrelated popular matches, which is why
+    // "Wolves" / "Kanye West" could not be found before.
+    if (artist) {
+      for (const q of titles) {
+        const params = new URLSearchParams();
+        params.append('track_name', q);
+        params.append('artist_name', artist);
+        add(`${base}/search?${params.toString()}`);
       }
     }
 
-    queries.forEach((query, index) => {
-      const params = new URLSearchParams();
-      params.append('q', query);
-      // The exact parsed title is applied as an additional filter; the artist
-      // filter (soft, matched either direction by the scorer) is kept on every
-      // search so a prefix fallback cannot pull a different artist's song.
-      if (index === 0) {
-        params.append('track_name', title);
+    // 3. Free-text q with title + artist (q=Wolves Kanye West finds the record
+    // when the structured index differs, e.g. punctuation/spacing variants).
+    if (artist) {
+      for (const q of titles) {
+        const params = new URLSearchParams();
+        params.append('q', `${q} ${artist}`);
+        add(`${base}/search?${params.toString()}`);
       }
-      if (options.artistName) {
-        params.append('artist_name', options.artistName);
+      for (const q of prefixes) {
+        const params = new URLSearchParams();
+        params.append('q', `${q} ${artist}`);
+        add(`${base}/search?${params.toString()}`);
       }
-      attempts.push(`${base}/search?${params.toString()}`);
-    });
+    } else {
+      for (const q of titles) {
+        const params = new URLSearchParams();
+        params.append('q', q);
+        add(`${base}/search?${params.toString()}`);
+      }
+      for (const q of prefixes) {
+        const params = new URLSearchParams();
+        params.append('q', q);
+        add(`${base}/search?${params.toString()}`);
+      }
+    }
+
+    // 4. Title-only structured search for artist spelling variants/aliases
+    // (e.g. Cyrillic Глюкоза vs indexed Glukoza): recall only, the scorer
+    // still enforces artist matching.
+    if (artist) {
+      for (const q of titles) {
+        const params = new URLSearchParams();
+        params.append('track_name', q);
+        add(`${base}/search?${params.toString()}`);
+      }
+    }
 
     return attempts;
   }
@@ -1193,7 +1457,107 @@ export class LRCLIBClient {
     };
   }
 
+  private idResultCache: Map<string, { expiresAt: number; result: LyricsResult }> =
+    new Map();
 
+  /**
+   * Fetch one specific LRCLIB record by id. Used when the user explicitly
+   * selects a candidate, including records that failed the automatic match
+   * gates (manual selection must not depend on the automatic score).
+   */
+  async getById(
+    id: string,
+    params?: { signal?: AbortSignal },
+  ): Promise<LyricsResult> {
+    const cleanId = String(id ?? "").trim();
+    if (!cleanId || !/^[A-Za-z0-9_-]+$/.test(cleanId)) {
+      return { status: "not_found", reason: "invalid-id" };
+    }
+    const cached = this.idResultCache.get(cleanId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.result;
+    }
+    const externalSignal = params?.signal;
+    if (externalSignal?.aborted) return { status: "aborted" };
+    const controller = new AbortController();
+    let timedOut = false;
+    let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+    const onExternalAbort = () => controller.abort("cancelled");
+    externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
+    if (this.timeoutMs > 0) {
+      timeoutHandle = setTimeout(() => {
+        timedOut = true;
+        controller.abort("timeout");
+      }, this.timeoutMs);
+    }
+    try {
+      const ready = await this.rateLimiter.waitIfNeeded(controller.signal);
+      if (!ready) return this.abortedOrTimeout(timedOut);
+      const response = await fetch(
+        `https://lrclib.net/api/get/${encodeURIComponent(cleanId)}`,
+        {
+          signal: controller.signal,
+          headers: {
+            "X-User-Agent": this.clientId,
+            Accept: "application/json",
+          },
+        },
+      );
+      if (response.status === 404) {
+        return { status: "not_found", reason: "id-not-found" };
+      }
+      if (!response.ok) {
+        return {
+          status: "error",
+          code:
+            response.status === 429
+              ? LyricsErrorCode.RateLimited
+              : LyricsErrorCode.Unknown,
+          message: `HTTP ${response.status}`,
+          retryable: response.status === 429 || response.status >= 500,
+        };
+      }
+      let raw: any;
+      try {
+        raw = await response.json();
+      } catch {
+        return {
+          status: "error",
+          code: LyricsErrorCode.InvalidResponse,
+          message: "Invalid JSON response",
+          retryable: false,
+        };
+      }
+      const data = prepareManualLyrics(raw, cleanId);
+      if (!data) {
+        return { status: "not_found", reason: "no-lyrics" };
+      }
+      const result: LyricsResult = {
+        status: "found",
+        data,
+        raw: normalizeLrclibResponse(raw),
+      };
+      if (this.idResultCache.size >= 100) this.idResultCache.clear();
+      this.idResultCache.set(cleanId, {
+        expiresAt: Date.now() + 5 * 60 * 1000,
+        result,
+      });
+      return result;
+    } catch (error: any) {
+      if (controller.signal.aborted || error?.name === "AbortError") {
+        return this.abortedOrTimeout(timedOut);
+      }
+      return {
+        status: "error",
+        code: LyricsErrorCode.NetworkError,
+        message: error?.message || "Network error",
+        retryable: true,
+      };
+    } finally {
+      if (timeoutHandle !== null) clearTimeout(timeoutHandle);
+      externalSignal?.removeEventListener("abort", onExternalAbort);
+    }
+  }
 }
 
 // ========== Exports ==========

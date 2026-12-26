@@ -130,7 +130,8 @@ export function QueuePanel({
   const clipped = Math.max(rows.clipped, upNext.length - visibleUpNext.length);
 
   const durationLabelFor = (item: QueueItem): string => {
-    const ms = durations?.get(item.track.id) ?? null;
+    const ms =
+      item.track.durationMs ?? durations?.get(item.track.id) ?? null;
     return ms && ms > 0 ? formatTrackDuration(ms) : "--:--";
   };
 

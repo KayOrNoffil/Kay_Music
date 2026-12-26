@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "KAY Music \u2014 Visual Prototype",
+        "title": "KAY Music — Visual Prototype",
         "width": 1440,
         "height": 900,
         "minWidth": 960,
@@ -43,6 +43,17 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "linux": {
+      "deb": {
+        "desktopTemplate": "kay-music.desktop"
+      },
+      "rpm": {
+        "desktopTemplate": "kay-music.desktop"
+      },
+      "pacman": {
+        "desktopTemplate": "kay-music.desktop"
+      }
+    }
   }
 }

@@ -21,6 +21,8 @@ export interface ArtistCollections {
   artists: ArtistGroup[];
 }
 
+const artistCollator = new Intl.Collator("en", { sensitivity: "base" });
+
 export function buildArtistCollections(
   tracks: readonly StoredTrack[],
 ): ArtistCollections {
@@ -30,7 +32,7 @@ export function buildArtistCollections(
   >();
   for (const track of tracks) {
     const artist = displayTrack(track).artist;
-    const key = artist.trim().toLocaleLowerCase();
+    const key = artist.trim().toLowerCase();
     const group = groups.get(key) ?? {
       key,
       artist,
@@ -43,7 +45,7 @@ export function buildArtistCollections(
     }
     groups.set(key, group);
   }
-  const collator = new Intl.Collator("en", { sensitivity: "base" });
+  const collator = artistCollator;
   const artists: ArtistGroup[] = [...groups.values()]
     .map((group) => {
       const collections = buildAlbumCollections(group.tracks);

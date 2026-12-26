@@ -1,0 +1,71 @@
+{
+  "collection": [
+    {
+      "id": 2444399448,
+      "urn": "soundcloud:tracks:2444399448",
+      "title": "Test Track",
+      "metadata_artist": "Duy Manh",
+      "user": { "id": 1647047558, "username": "uploader_one" },
+      "full_duration": 268817,
+      "duration": 268863,
+      "streamable": true,
+      "policy": "MONETIZE",
+      "monetization_model": "BLACKBOX",
+      "genre": "",
+      "description": "desc",
+      "tag_list": "lofi, chill, lofi",
+      "release_date": "2024-05-01T00:00:00Z",
+      "created_at": "2026-11-25T07:52:29Z",
+      "artwork_url": "https://i1.sndcdn.com/artworks-test-large.jpg",
+      "permalink_url": "https://soundcloud.com/uploader_one/test-track",
+      "publisher_metadata": { "artist": "Duy Manh", "explicit": false },
+      "playback_count": 100,
+      "likes_count": 5,
+      "reposts_count": 2,
+      "comment_count": 1,
+      "media": {
+        "transcodings": [
+          {
+            "preset": "aac_160k",
+            "snipped": false,
+            "format": { "protocol": "hls", "mime_type": "audio/mp4" }
+          },
+          {
+            "preset": "aac_96k",
+            "snipped": false,
+            "format": { "protocol": "hls", "mime_type": "audio/mp4" }
+          }
+        ]
+      }
+    },
+    {
+      "id": 1590150383,
+      "title": "Preview Track",
+      "policy": "SNIP",
+      "streamable": true,
+      "duration": 30000,
+      "full_duration": 143618,
+      "user": { "id": 2, "username": "slayyyter" },
+      "media": {
+        "transcodings": [
+          {
+            "preset": "mp3_1_0",
+            "snipped": true,
+            "format": { "protocol": "progressive", "mime_type": "audio/mpeg" }
+          },
+          {
+            "preset": "mp3_1_0",
+            "snipped": true,
+            "format": { "protocol": "hls", "mime_type": "audio/mpeg" }
+          }
+        ]
+      },
+      "artwork_url": null,
+      "permalink_url": "https://soundcloud.com/slayyyter/preview",
+      "tag_list": ""
+    },
+    { "id": 999, "title": "" }
+  ],
+  "total_results": 5,
+  "next_href": "https://api-v2.soundcloud.com/search/tracks?q=lofi&limit=2&offset=2"
+}

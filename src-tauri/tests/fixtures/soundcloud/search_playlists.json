@@ -1,0 +1,28 @@
+{
+  "collection": [
+    {
+      "id": 55,
+      "urn": "soundcloud:playlists:55",
+      "title": "Set One",
+      "description": "desc",
+      "user": { "id": 1, "username": "curator" },
+      "track_count": 1,
+      "duration": 200000,
+      "is_album": false,
+      "genre": "Electronic",
+      "release_date": "2023-01-01T00:00:00Z",
+      "artwork_url": "https://i1.sndcdn.com/artworks-list-large.jpg",
+      "permalink_url": "https://soundcloud.com/curator/sets/set-one",
+      "tracks": [
+        {
+          "id": 10,
+          "title": "Playlist Track",
+          "user": { "id": 1, "username": "curator" },
+          "duration": 200000,
+          "streamable": true
+        }
+      ]
+    }
+  ],
+  "next_href": null
+}

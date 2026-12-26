@@ -20,10 +20,7 @@ type ServiceHarness = (
 
 impl EventSink for CaptureSink {
     fn emit_frame(&self, frame: &AudioFrame) {
-        self.frames
-            .lock()
-            .expect("frames lock")
-            .push(frame.clone());
+        self.frames.lock().expect("frames lock").push(frame.clone());
     }
 
     fn emit_status(&self, _status: &PlaybackStatus) {}
@@ -46,9 +43,9 @@ fn spawn_service() -> ServiceHarness {
     let statuses = Arc::new(Mutex::new(Vec::new()));
 
     let factory_frames = Arc::clone(&frames);
-    let factory: PipelineFactory = Box::new(move |path, load_id, track_path| {
-        GstPipeline::new_with_sink_identified(
-            path,
+    let factory: PipelineFactory = Box::new(move |source, load_id, track_path| {
+        GstPipeline::new_with_source_identified(
+            source,
             AudioSinkKind::FakeRealtime,
             Box::new(CaptureSink {
                 frames: Arc::clone(&factory_frames),
@@ -437,7 +434,10 @@ fn failed_load_error_is_attributed_to_failed_attempt_not_previous_track() {
         status.track_path.as_deref(),
         Some("/missing/next-track.wav")
     );
-    assert_eq!(status.duration_ms, None, "must not inherit previous duration");
+    assert_eq!(
+        status.duration_ms, None,
+        "must not inherit previous duration"
+    );
     assert_eq!(status.error.as_deref(), Some(error.as_str()));
 
     let events = statuses.lock().expect("statuses lock").clone();

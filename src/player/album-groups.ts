@@ -34,6 +34,8 @@ export function albumKeyForTrack(track: StoredTrack): string | null {
   return artist + "||" + album;
 }
 
+const albumCollator = new Intl.Collator("en", { sensitivity: "base" });
+
 export function buildAlbumCollections(
   tracks: readonly StoredTrack[],
 ): AlbumCollections {
@@ -67,7 +69,9 @@ export function buildAlbumCollections(
   }
   return {
     albums: [...groups.values()].sort(
-      (a, b) => a.artist.localeCompare(b.artist) || a.album.localeCompare(b.album),
+      (a, b) =>
+        albumCollator.compare(a.artist, b.artist) ||
+        albumCollator.compare(a.album, b.album),
     ),
     untagged,
   };
@@ -90,11 +94,30 @@ export function toTrackSnapshots(
 ): TrackSnapshot[] {
   return tracks.map((track) => {
     const display = displayTrack(track);
-    return {
+    const snapshot: TrackSnapshot = {
       id: track.id,
       path: track.path,
       title: display.title,
       artist: display.artist,
     };
+    if (display.album) {
+      snapshot.album = display.album;
+    }
+    if (typeof track.duration_ms === "number" && track.duration_ms > 0) {
+      snapshot.durationMs = track.duration_ms;
+    }
+    if (track.artworkUrl) {
+      snapshot.artworkUrl = track.artworkUrl;
+    }
+    if (track.providerId) {
+      snapshot.providerId = track.providerId;
+    }
+    if (track.providerTrackId) {
+      snapshot.providerTrackId = track.providerTrackId;
+    }
+    if (track.genre) {
+      snapshot.genre = track.genre;
+    }
+    return snapshot;
   });
 }

@@ -253,8 +253,8 @@ test("8. track switch aborts old request and stale response A/B never overwrite 
         return;
       }
       signal?.addEventListener("abort", onAbort, { once: true });
-      const match = /q=([^&]+)/.exec(raw);
-      const query = match ? decodeURIComponent(match[1].replace(/\+/g, " ")) : raw;
+      const parsed = new URL(raw).searchParams;
+      const query = parsed.get("q") ?? parsed.get("track_name") ?? raw;
       resolvers.set(query, (body) => {
         signal?.removeEventListener("abort", onAbort);
         resolve(jsonResponse(body));

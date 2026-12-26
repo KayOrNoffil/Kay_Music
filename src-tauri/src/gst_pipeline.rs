@@ -8,6 +8,7 @@ use gstreamer_app::AppSink;
 use crate::block_assembler::TimelineStats;
 use crate::emitter::{EmitterHandle, EventSink, LogEventSink, start_emitter};
 use crate::gst_tap::{GstTap, GstTapConfig, TapMetrics};
+use crate::playback_source::{PlaybackSource, redact_urls};
 
 /// Which audio output branch the pipeline should use.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -116,6 +117,24 @@ impl GstPipeline {
         load_id: u64,
         track_path: Option<&str>,
     ) -> Result<Self, String> {
+        Self::new_with_source_identified(
+            &PlaybackSource::local(input_path.to_path_buf()),
+            sink_kind,
+            sink,
+            load_id,
+            track_path,
+        )
+    }
+
+    /// Build a pipeline for either a local file or a validated remote URI.
+    /// The decoding chain, PCM tap and audio output branches are identical.
+    pub fn new_with_source_identified(
+        source: &PlaybackSource,
+        sink_kind: AudioSinkKind,
+        sink: Box<dyn EventSink>,
+        load_id: u64,
+        track_path: Option<&str>,
+    ) -> Result<Self, String> {
         gst::init().map_err(|e| format!("failed to initialize GStreamer: {e}"))?;
 
         let missing_plugins = Self::missing_plugins();
@@ -126,7 +145,7 @@ impl GstPipeline {
             );
         }
 
-        let (pipeline, appsink, sink_name, description) = Self::build(input_path, sink_kind)?;
+        let (pipeline, appsink, sink_name, description) = Self::build(source, sink_kind)?;
         let bus = pipeline
             .bus()
             .ok_or_else(|| "pipeline has no bus".to_string())?;
@@ -173,7 +192,7 @@ impl GstPipeline {
     }
 
     fn build(
-        input: &Path,
+        source: &PlaybackSource,
         sink_kind: AudioSinkKind,
     ) -> Result<(gst::Pipeline, AppSink, String, String), String> {
         let pipeline = gst::Pipeline::new();
@@ -276,13 +295,7 @@ impl GstPipeline {
         gst::Element::link_many([&tee, &vqueue, appsink.upcast_ref()])
             .map_err(|_| "failed to link tee->vis queue->appsink")?;
 
-        let uri = if input.is_absolute() {
-            format!("file://{}", input.to_string_lossy())
-        } else {
-            let absolute = std::fs::canonicalize(input)
-                .map_err(|e| format!("failed to canonicalize path: {e}"))?;
-            format!("file://{}", absolute.to_string_lossy())
-        };
+        let uri = source.gstreamer_uri()?;
         src.set_property("uri", &uri);
 
         let description = format!(
@@ -413,7 +426,7 @@ impl GstPipeline {
                         .src()
                         .map(|src| src.path_string().to_string())
                         .unwrap_or_else(|| "unknown".to_string());
-                    events.push(BusEvent::Error(format!(
+                    events.push(BusEvent::Error(redact_urls(&format!(
                         "bus error from {source}: {} ({}) {}",
                         error.error(),
                         error.debug().unwrap_or_default(),
@@ -421,14 +434,14 @@ impl GstPipeline {
                             .src()
                             .map(|s| s.path_string().to_string())
                             .unwrap_or_default()
-                    )));
+                    ))));
                 }
                 gst::MessageView::Warning(warning) => {
-                    events.push(BusEvent::Warning(format!(
+                    events.push(BusEvent::Warning(redact_urls(&format!(
                         "bus warning: {} ({})",
                         warning.error(),
                         warning.debug().unwrap_or_default()
-                    )));
+                    ))));
                 }
                 _ => {}
             }
@@ -487,7 +500,7 @@ impl GstPipeline {
     }
 
     pub fn fatal_error(&self) -> Option<String> {
-        self.gst_tap.fatal_error()
+        self.gst_tap.fatal_error().map(|error| redact_urls(&error))
     }
 
     pub fn sink_name(&self) -> &str {
@@ -549,7 +562,7 @@ impl GstPipeline {
                 gst::MessageView::Error(error) => {
                     let msg = error.error();
                     let debug = error.debug().map(|d| format!(" ({d})")).unwrap_or_default();
-                    bus_errors.push(format!("{msg}{debug}"));
+                    bus_errors.push(redact_urls(&format!("{msg}{debug}")));
                     break;
                 }
                 gst::MessageView::Warning(warning) if bus_warnings.len() < 20 => {
@@ -558,7 +571,7 @@ impl GstPipeline {
                         .debug()
                         .map(|d| format!(" ({d})"))
                         .unwrap_or_default();
-                    bus_warnings.push(format!("{msg}{debug}"));
+                    bus_warnings.push(redact_urls(&format!("{msg}{debug}")));
                 }
                 _ => {}
             }
@@ -742,8 +755,8 @@ mod pending_state_tests {
     /// healthy tracks.
     #[test]
     fn is_playing_reports_pending_playing_state() {
-        let mut pipeline = GstPipeline::new_dry_run(Path::new("/dev/null"))
-            .expect("dry-run pipeline builds");
+        let mut pipeline =
+            GstPipeline::new_dry_run(Path::new("/dev/null")).expect("dry-run pipeline builds");
         assert!(!pipeline.is_playing(), "not playing before play()");
         pipeline.play().expect("play()");
         assert!(
