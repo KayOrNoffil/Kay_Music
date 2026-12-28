@@ -3,8 +3,8 @@
 //! The MPRIS layer is provider-agnostic: it reads the real Player Core state
 //! (`PlaybackService`) for PlaybackStatus/Position and forwards control
 //! commands to the existing frontend Player/Queue handlers via a Tauri event
-//! (`mpris-command`). Metadata comes from the current track snapshot (local or
-//! remote provider) through `mpris_update_metadata`.
+//! (`system-media-command`). Metadata comes from the current track snapshot
+//! (local or remote provider) through `system_media_update_metadata`.
 //!
 //! Secrets, tokens, cookies and provider stream URLs are never published.
 //! Remote artwork is downloaded into a managed cache directory and exposed to
@@ -20,7 +20,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use reqwest::header::CONTENT_TYPE;
-use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use zbus::connection::Builder;
 use zbus::object_server::SignalEmitter;
@@ -29,12 +28,15 @@ use zbus::{Connection, interface};
 
 use crate::audio_frame::PlaybackStatus;
 use crate::playback_service::PlaybackService;
+pub use crate::system_media::{
+    SYSTEM_MEDIA_COMMAND_EVENT, SystemMediaMetadata as MprisMetadataUpdate,
+};
 
 pub const MPRIS_BUS_NAME: &str = "org.mpris.MediaPlayer2.kaymusic";
 pub const MPRIS_OBJECT_PATH: &str = "/org/mpris/MediaPlayer2";
 pub const MPRIS_ROOT_IFACE: &str = "org.mpris.MediaPlayer2";
 pub const MPRIS_PLAYER_IFACE: &str = "org.mpris.MediaPlayer2.Player";
-pub const MPRIS_COMMAND_EVENT: &str = "mpris-command";
+pub const MPRIS_COMMAND_EVENT: &str = SYSTEM_MEDIA_COMMAND_EVENT;
 pub const MPRIS_IDENTITY: &str = "KAY Music";
 pub const MPRIS_DESKTOP_ENTRY: &str = "KAY Music";
 const NO_TRACK_PATH: &str = "/org/mpris/MediaPlayer2/TrackList/NoTrack";
@@ -115,26 +117,6 @@ pub fn mpris_playback_status(status: &PlaybackStatus) -> &'static str {
     } else {
         "Paused"
     }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
-pub struct MprisMetadataUpdate {
-    pub track_key: Option<String>,
-    pub title: Option<String>,
-    pub artist: Option<String>,
-    pub artists: Vec<String>,
-    pub album: Option<String>,
-    pub duration_ms: Option<u64>,
-    pub artwork_key: Option<String>,
-    pub artwork_url: Option<String>,
-    pub can_play: Option<bool>,
-    pub can_pause: Option<bool>,
-    pub can_seek: Option<bool>,
-    pub can_go_next: Option<bool>,
-    pub can_go_previous: Option<bool>,
-    pub loop_status: Option<String>,
-    pub shuffle: Option<bool>,
 }
 
 struct MprisInner {
@@ -921,7 +903,7 @@ pub fn start(app: AppHandle) {
         .path()
         .app_data_dir()
         .map(|dir| dir.join("artwork"))
-        .unwrap_or_else(|_| PathBuf::from("/tmp/kay-artwork"));
+        .unwrap_or_else(|_| std::env::temp_dir().join("kay-artwork"));
     let remote_artwork_dir = app
         .path()
         .app_data_dir()
@@ -1058,7 +1040,7 @@ pub fn artwork_cache_name(track_key: &str, url: &str) -> String {
 }
 
 #[tauri::command]
-pub async fn mpris_update_metadata(
+pub async fn system_media_update_metadata(
     app: AppHandle,
     update: MprisMetadataUpdate,
 ) -> Result<(), String> {
@@ -1090,6 +1072,15 @@ pub async fn mpris_update_metadata(
         });
     }
     Ok(())
+}
+
+/// Kept as a compatibility alias for older frontend builds.
+#[tauri::command]
+pub async fn mpris_update_metadata(
+    app: AppHandle,
+    update: MprisMetadataUpdate,
+) -> Result<(), String> {
+    system_media_update_metadata(app, update).await
 }
 
 #[cfg(test)]

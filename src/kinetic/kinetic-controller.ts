@@ -24,6 +24,8 @@ import { MotionClock } from "./motion-clock.ts";
 import { CameraDirector } from "./camera-director.ts";
 import { SceneComposer } from "./scene-composer.ts";
 import { obbFromWord, type Obb } from "./geometry.ts";
+// KAY KINETIC-04 temporary DEV-only diagnostics (no-op unless enabled).
+import { kineticDiag } from "./kinetic-diagnostics.ts";
 import type {
   SceneComposition,
   SceneTransition,
@@ -161,6 +163,9 @@ export class KineticController {
   private selectionPreviousShot: ShotId | null = null;
   private pendingLineChange = false;
   private transition: TransitionRuntime | null = null;
+  // KINETIC-04 (temporary, diag only): word-frame log rate limiting.
+  private diagWordFrameSig: string | null = null;
+  private diagWordFrameLastElapsed: number | null = null;
 
   /**
    * D3.2 — apply the active visual theme. Invalidates the locked composition
@@ -248,8 +253,17 @@ export class KineticController {
     const lineChanged = !newTrack && this.lastActiveLineIndex !== nextIndex;
 
     if (newTrack) {
+      kineticDiag.emit("track-update", {
+        newTrack: true,
+        identity: nextIdentity.slice(0, 80),
+      });
       this.resetForTrack(next);
     } else if (lineChanged) {
+      kineticDiag.emit("transition-killed", {
+        reason: "line-change",
+        transitionKindBefore: this.transition?.kind ?? "none",
+        transitionProgressBefore: this.transition?.progress ?? 0,
+      });
       this.outgoingScene = this.currentScene;
       this.selectionPreviousShot = this.activeShotId;
       const nowMs = this.clock.getState().nowMs;
@@ -267,6 +281,12 @@ export class KineticController {
   }
 
   private resetForTrack(track: KineticTrack): void {
+    kineticDiag.emit("reset", {
+      reason: "track-update",
+      animationMsBefore: this.clock.getState().animationMs,
+      playing: this.playback.playing,
+      after: "animationMs=0, transition=null, retiring=[], lineAnimStart=0",
+    });
     this.track = track;
     this.clock.reset();
     this.audio.reset();
@@ -292,6 +312,15 @@ export class KineticController {
   // Explicit seek signal. Re-anchor the frame clock without destroying the
   // current shot or camera pose.
   seek(positionMs: number): void {
+    kineticDiag.emit("reset", {
+      reason: "seek",
+      positionMs,
+      lastPositionMsBefore: this.lastPositionMs,
+      animationMsBefore: this.clock.getState().animationMs,
+      transitionKindBefore: this.transition?.kind ?? null,
+      after:
+        "animationMs=0, lineAnimStart=-10000, reanchored, transition=null, retiring=[]",
+    });
     this.lastPositionMs = positionMs;
     this.audioPositionMs = positionMs;
     this.clock.reset();
@@ -311,16 +340,42 @@ export class KineticController {
         this.pendingReanchor = true;
         // Resume from a stable pose: no accumulated velocity jump.
         this.cameraDirector.reanchor();
+        kineticDiag.emit("resume", {
+          reanchored: true,
+          transitionKind: this.transition?.kind ?? "none",
+          lastPositionMs: this.lastPositionMs,
+        });
       }
     }
     if (patch.positionMs !== undefined) {
       const diff = Math.abs(patch.positionMs - this.lastPositionMs);
+      kineticDiag.emit("update-playback", {
+        source: patch.source ?? null,
+        playingBefore: this.playback.playing,
+        positionMs: patch.positionMs,
+        lastPositionMs: this.lastPositionMs,
+        diff,
+        animationMs: this.clock.getState().animationMs,
+        transitionKind: this.transition?.kind ?? "none",
+        transitionProgress: this.transition?.progress ?? 0,
+        audioPositionMs: this.audioPositionMs,
+        lineAnimationStartMs: this.lineAnimationStartMs,
+      });
       if (diff > 1000) {
         this.clock.reset();
         this.lineAnimationStartMs = -10000;
         this.cameraDirector.reanchor();
         this.transition = null;
         this.outgoingScene = null;
+        kineticDiag.emit("reset", {
+          reason: "position-diff>1000",
+          diff,
+          positionFrom: this.lastPositionMs,
+          positionTo: patch.positionMs,
+          playing: this.playback.playing,
+          after:
+            "animationMs=0, lineAnimStart=-10000, reanchored, transition=null",
+        });
       }
       this.lastPositionMs = patch.positionMs;
       this.audioPositionMs = patch.positionMs;
@@ -339,11 +394,25 @@ export class KineticController {
       // not depend on how often the render loop runs. Six identical timestamps
       // at the 30 Hz audio rate are 200 ms without progress.
       if (this.lastAudioClockValue === null || frame.timestampMs !== this.lastAudioClockValue) {
+        if (!this.audioClockMoving) {
+          kineticDiag.emit("clock-moving", {
+            moving: true,
+            timestampMs: frame.timestampMs,
+            stalledAudioFrames: this.stalledAudioFrames,
+          });
+        }
         this.audioClockMoving = true;
         this.stalledAudioFrames = 0;
       } else if (this.stalledAudioFrames < 1000) {
         this.stalledAudioFrames += 1;
         if (this.stalledAudioFrames >= 6) {
+          if (this.audioClockMoving) {
+            kineticDiag.emit("clock-moving", {
+              moving: false,
+              timestampMs: frame.timestampMs,
+              stalledAudioFrames: this.stalledAudioFrames,
+            });
+          }
           this.audioClockMoving = false;
         }
       }
@@ -522,7 +591,20 @@ export class KineticController {
           ),
           progress: 0,
         };
+        kineticDiag.emit("transition-start", {
+          kind: this.transition.kind,
+          durationMs: this.transition.durationMs,
+          oldShot,
+          nextShot,
+        });
       } else {
+        kineticDiag.emit("transition-killed", {
+          reason: "line-change-skipped-compose",
+          outgoingSceneExisted: this.outgoingScene !== null,
+          oldShotExisted: oldShot !== null,
+          playing: this.clock.getState().playing,
+          reducedMotion: this.reducedMotion,
+        });
         this.transition = null;
         this.outgoingScene = null;
       }
@@ -589,6 +671,11 @@ export class KineticController {
       return;
     }
     if (this.reducedMotion) {
+      kineticDiag.emit("transition-killed", {
+        reason: "reduced-motion",
+        transitionKindBefore: this.transition.kind,
+        progress: this.transition.progress,
+      });
       this.transition = null;
       this.outgoingScene = null;
       return;
@@ -601,6 +688,9 @@ export class KineticController {
       motionClock.reducedMotion,
     );
     if (this.transition.progress >= 1) {
+      kineticDiag.emit("transition-complete", {
+        kind: this.transition.kind,
+      });
       this.transition = null;
       this.outgoingScene = null;
     }
@@ -720,11 +810,71 @@ export class KineticController {
     });
     const frame = summarizeWordFrame(this.wordTimeline, states, elapsedMs);
     this.lastWordFrame = { activeIndex: frame.activeIndex };
+    this.diagResolveWordFrame(
+      activeLine,
+      motionClock,
+      audioDriven,
+      lineStartAbs,
+      lineEndAbs,
+      elapsedMs,
+      frame.activeIndex,
+    );
     return {
       timeline: this.wordTimeline,
       states,
       activeIndex: frame.activeIndex,
     };
+  }
+
+  // KAY KINETIC-04 (temporary, diag only): rate-limited word-frame logging.
+  // Logs on source switch, word change, ~50ms-relevant elapsed change or any
+  // jump >= 220ms — i.e. exactly the evidence D3 needs.
+  private diagResolveWordFrame(
+    activeLine: KineticLine,
+    motionClock: ReturnType<MotionClock["getState"]>,
+    audioDriven: boolean,
+    lineStartAbs: number | null,
+    lineEndAbs: number | null,
+    elapsedMs: number,
+    activeIndex: number | null,
+  ): void {
+    if (!kineticDiag.isEnabled()) {
+      return;
+    }
+    const sig = [
+      audioDriven ? "audio" : "motion",
+      activeLine.index,
+      activeIndex,
+      Math.round(elapsedMs / 50),
+    ].join("|");
+    const deltaVsPrev =
+      this.diagWordFrameLastElapsed === null
+        ? 0
+        : elapsedMs - this.diagWordFrameLastElapsed;
+    if (sig !== this.diagWordFrameSig || Math.abs(deltaVsPrev) >= 220) {
+      kineticDiag.emit("word-frame", {
+        clockSource: audioDriven ? "audio" : "motion",
+        audioClockUsable: audioDriven,
+        audioPositionMs: this.audioPositionMs,
+        animationMs: motionClock.animationMs,
+        lineAnimationStartMs: this.lineAnimationStartMs,
+        lineStartAbs,
+        lineEndAbs,
+        elapsedAudioBase:
+          lineStartAbs !== null && this.audioPositionMs !== null
+            ? this.audioPositionMs - lineStartAbs
+            : null,
+        elapsedMotionBase: motionClock.animationMs - this.lineAnimationStartMs,
+        elapsedUsed: elapsedMs,
+        elapsedDeltaVsPrev: deltaVsPrev,
+        activeWordIndex: activeIndex,
+        playing: this.playback.playing,
+        audioClockMoving: this.audioClockMoving,
+        line: activeLine.index,
+      });
+      this.diagWordFrameSig = sig;
+    }
+    this.diagWordFrameLastElapsed = elapsedMs;
   }
 
   /**

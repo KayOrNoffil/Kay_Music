@@ -894,7 +894,7 @@ mod tests {
         };
         assert!(!actor.try_retry_remote_stream("bus error: (418), URL: <url> Redirect to: (NULL)"));
         assert!(!actor.try_retry_remote_stream("network error without status"));
-        actor.active_source = Some(PlaybackSource::local("/tmp/local.mp3"));
+        actor.active_source = Some(PlaybackSource::local(std::env::temp_dir().join("local.mp3")));
         assert!(!actor.try_retry_remote_stream("bus error: (403), URL: <url> Redirect to: (NULL)"));
         assert_eq!(calls.load(Ordering::SeqCst), 0);
     }

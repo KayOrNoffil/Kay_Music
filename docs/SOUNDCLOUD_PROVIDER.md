@@ -214,8 +214,9 @@ src-tauri/src/soundcloud/commands.rs  // Tauri-команды поиска/ка�
   access token ~1 ч; `Authorization: OAuth <token>`.
 - Приложение регистрирует владелец; `client_id`/`client_secret` не встраиваются в
   бинарник и не коммитятся.
-- Хранение — только Secret Service через `secret-tool` в namespace
-  `service=kay-music provider=soundcloud`:
+- Хранение — общий OS credential store (`credential_store.rs`) в namespace
+  `service=kay-music provider=soundcloud`. На Linux это Secret Service через `secret-tool`,
+  на Windows — Windows Credential Manager (Current User):
   - `item=access_token` — access token (отдельный item);
   - `item=refresh_token` — refresh token (отдельный item; может отсутствовать);
   - `item=session_meta` — только метаданные сессии (`expires_at`, `token_type`,

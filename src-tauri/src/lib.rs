@@ -3,7 +3,9 @@ pub mod audio_pipeline;
 pub mod audio_ring;
 pub mod audio_tap;
 pub mod block_assembler;
+pub mod credential_store;
 pub mod demo_audio;
+pub mod diagnostics;
 pub mod dsp;
 pub mod emitter;
 pub mod gst_pipeline;
@@ -11,12 +13,16 @@ pub mod gst_tap;
 pub mod library_scan;
 pub mod library_store;
 pub mod metadata_reader;
+#[cfg(target_os = "linux")]
 pub mod mpris;
 pub mod playback_service;
 pub mod playback_source;
 pub mod playlists_store;
 pub mod soundcloud;
 pub mod soundcloud_artwork;
+#[cfg(target_os = "windows")]
+pub mod smtc;
+pub mod system_media;
 pub mod vk;
 pub mod vk_artwork;
 pub mod vk_library;
@@ -1583,6 +1589,7 @@ fn soundcloud_provider_from_state(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    diagnostics::init();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -1604,7 +1611,10 @@ pub fn run() {
                 }),
                 Box::new(move |status| {
                     let _ = status_app.emit(AUDIO_STATUS_EVENT, status);
+                    #[cfg(target_os = "linux")]
                     mpris::notify_playback_status(&status_app, status);
+                    #[cfg(target_os = "windows")]
+                    smtc::notify_playback_status(&status_app, status);
                 }),
             );
             app.manage(service);
@@ -1660,7 +1670,10 @@ pub fn run() {
                 )
                 .map_err(std::io::Error::other)?,
             );
+            #[cfg(target_os = "linux")]
             mpris::start(app.handle().clone());
+            #[cfg(target_os = "windows")]
+            smtc::start(app.handle().clone());
             vk_web02::maybe_autostart(app.handle().clone());
             Ok(())
         })
@@ -1705,7 +1718,12 @@ pub fn run() {
             soundcloud::commands::soundcloud_playlist_delete,
             load_soundcloud_track,
             soundcloud_artwork::soundcloud_artwork_ensure,
+            #[cfg(target_os = "linux")]
+            mpris::system_media_update_metadata,
+            #[cfg(target_os = "linux")]
             mpris::mpris_update_metadata,
+            #[cfg(target_os = "windows")]
+            smtc::system_media_update_metadata,
             vk_web02::vk_web02_open_auth,
             vk_web02::vk_web02_cancel_auth,
             vk_web02::vk_web02_complete_auth,
@@ -1745,7 +1763,10 @@ pub fn run() {
                 window.state::<vk_library::VkLibraryState>().cancel_active();
                 window.state::<demo_audio::DemoAudioController>().stop_all();
                 window.state::<PlaybackService>().shutdown();
+                #[cfg(target_os = "linux")]
                 mpris::shutdown(&window.app_handle());
+                #[cfg(target_os = "windows")]
+                smtc::shutdown(&window.app_handle());
             }
         })
         .run(tauri::generate_context!())

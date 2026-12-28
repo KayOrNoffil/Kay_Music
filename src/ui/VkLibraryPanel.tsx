@@ -16,6 +16,7 @@ export interface VkLibraryPanelProps {
   enrichError: string | null;
   progress: VkImportProgressDto | null;
   error: string | null;
+  connected?: boolean;
   onImport: () => void;
   onCancel: () => void;
 }
@@ -28,6 +29,7 @@ export function VkLibraryPanel({
   enrichError,
   progress,
   error,
+  connected = true,
   onImport,
   onCancel,
 }: VkLibraryPanelProps) {
@@ -73,7 +75,7 @@ export function VkLibraryPanel({
           <Button
             size="sm"
             onClick={onImport}
-            disabled={importing || enriching || !loaded}
+            disabled={importing || enriching || !loaded || !connected}
           >
             {importing
               ? "ИМПОРТ…"

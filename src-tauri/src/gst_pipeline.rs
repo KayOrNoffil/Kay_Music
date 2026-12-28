@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gstreamer as gst;
@@ -9,6 +9,21 @@ use crate::block_assembler::TimelineStats;
 use crate::emitter::{EmitterHandle, EventSink, LogEventSink, start_emitter};
 use crate::gst_tap::{GstTap, GstTapConfig, TapMetrics};
 use crate::playback_source::{PlaybackSource, redact_urls};
+
+/// Path to the CA bundle shipped with the installed GStreamer runtime.
+fn gstreamer_ca_file() -> Option<PathBuf> {
+    ["GSTREAMER_1_0_ROOT_MSVC_X86_64", "GSTREAMER_1_0_ROOT_X86_64"]
+        .into_iter()
+        .filter_map(|name| std::env::var_os(name))
+        .map(|root| {
+            PathBuf::from(root)
+                .join("etc")
+                .join("ssl")
+                .join("certs")
+                .join("ca-certificates.crt")
+        })
+        .find(|path| path.is_file())
+}
 
 /// Which audio output branch the pipeline should use.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -238,17 +253,31 @@ impl GstPipeline {
 
         // Visualization branch.
         //
-        // The queue must NOT be leaky: with a clock-synced appsink a leaky
-        // queue silently discards most PCM (observed in E2E: 37/250 buffers).
-        // Non-leaky backpressure keeps the tap lossless, exactly like the
-        // proven Stage 3 configuration. max-size-buffers bounds memory.
+        // The audio sink owns the pipeline clock and paces playback. The PCM tap
+        // is a second clock-synced branch after the tee, so its queue must be
+        // leaky: otherwise a full queue can block the tee and keep the pipeline
+        // stuck in a pending PAUSED state. The tap is designed to be
+        // loss-tolerant. The appsink itself stays clock-synced so it can finish
+        // a PAUSED transition; sync=false leaves it in PLAYING and stalls the
+        // whole pipeline. max-size-buffers bounds memory.
         let realtime = sink_kind != AudioSinkKind::Fake;
+        let vqueue_leaky = if realtime { "downstream" } else { "no" };
         let vqueue = gst::ElementFactory::make("queue")
             .name("vq")
             .property("max-size-buffers", 16u32)
             .build()
             .map_err(|_| "failed to create visualization queue")?;
-        vqueue.set_property_from_str("leaky", "no");
+        // The visualizer branch is loss-tolerant in realtime playback. It must
+        // not apply backpressure there, or a full queue can keep the pipeline
+        // stuck in a pending PAUSED state and stall pause/resume. Do not make
+        // the appsink unsynced in realtime: a sync=false appsink can remain in
+        // PLAYING while the rest of the pipeline is paused, which leaves the
+        // whole pipeline stuck. The leaky queue lets the second clock-synced
+        // branch keep up without blocking the audio path; the bounded tap
+        // channel still drops frames when the visualizer cannot consume them.
+        // Dry-run playback keeps the queue lossless so it can capture every
+        // fixture sample.
+        vqueue.set_property_from_str("leaky", vqueue_leaky);
 
         let appsink = gstreamer_app::AppSink::builder()
             .name("pcm_sink")
@@ -286,6 +315,33 @@ impl GstPipeline {
             let _ = src_pad.link(&sink_pad);
         });
 
+        // libsoup 3 ignores the deprecated ssl-ca-file and
+        // ssl-use-system-ca-file properties. Provide the CA bundle through the
+        // modern tls-database property instead; otherwise souphttpsrc may reject
+        // valid HTTPS stream URLs (for example VK audio) during TLS verification.
+        // Local file sources do not expose these properties.
+        src.connect("source-setup", false, |values| {
+            let Ok(source) = values[1].get::<gst::Element>() else {
+                return None;
+            };
+            if source.find_property("tls-database").is_none() {
+                return None;
+            }
+            let Some(ca_file) = gstreamer_ca_file() else {
+                return None;
+            };
+            match gio::TlsFileDatabase::new(&ca_file) {
+                Ok(database) => source.set_property("tls-database", database),
+                Err(error) => {
+                    log::warn!(
+                        "failed to load GStreamer CA bundle {} for source setup: {error}",
+                        ca_file.display()
+                    );
+                }
+            }
+            None
+        });
+
         gst::Element::link_many([&convert, &resample, &capsfilter, &tee])
             .map_err(|_| "failed to link convert->resample->capsfilter->tee")?;
 
@@ -299,7 +355,7 @@ impl GstPipeline {
         src.set_property("uri", &uri);
 
         let description = format!(
-            "uridecodebin name=src ! audioconvert ! audioresample ! capsfilter(F32LE/48000/2) ! tee name=t ; t. ! queue name=aq ! volume name=volume ! {sink_name} name=audio_sink sync={realtime} ; t. ! queue name=vq max-size-buffers=16 leaky=no ! appsink name=pcm_sink sync={realtime} max-buffers=16 leaky-type=none wait-on-eos=true"
+            "uridecodebin name=src ! audioconvert ! audioresample ! capsfilter(F32LE/48000/2) ! tee name=t ; t. ! queue name=aq ! volume name=volume ! {sink_name} name=audio_sink sync={realtime} ; t. ! queue name=vq max-size-buffers=16 leaky={vqueue_leaky} ! appsink name=pcm_sink sync={realtime} max-buffers=16 leaky-type=none wait-on-eos=true"
         );
 
         Ok((pipeline, appsink, sink_name, description))
@@ -697,6 +753,70 @@ mod tests {
     }
 
     #[test]
+    fn realtime_clock_and_pcm_tap_reach_eos_together() {
+        let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/tone-10s.wav");
+        if !input.exists() {
+            return;
+        }
+
+        let mut pipeline = GstPipeline::new_with_sink(
+            &input,
+            AudioSinkKind::FakeRealtime,
+            Box::new(LogEventSink),
+        )
+        .expect("build realtime pipeline");
+        pipeline.play().expect("start pipeline");
+
+        let outcome = pipeline.wait_for_eos(30).expect("pipeline EOS");
+        assert!(
+            outcome.lifecycle.eos,
+            "errors: {:?}",
+            outcome.lifecycle.bus_errors
+        );
+        assert!(outcome.tap.emitted_frames > 0, "PCM tap stayed empty");
+
+        pipeline.shutdown(true).expect("shutdown joins emitter");
+    }
+
+    #[test]
+    fn pause_freezes_clock_and_resume_continues_playback() {
+        let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/tone-10s.wav");
+        if !input.exists() {
+            return;
+        }
+
+        let mut pipeline = GstPipeline::new_with_sink(
+            &input,
+            AudioSinkKind::FakeRealtime,
+            Box::new(LogEventSink),
+        )
+        .expect("build realtime pipeline");
+        pipeline.play().expect("start pipeline");
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+
+        let before_pause = pipeline.get_position().expect("position before pause");
+        pipeline.pause().expect("pause pipeline");
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        let paused_a = pipeline.get_position().expect("position while paused");
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        let paused_b = pipeline.get_position().expect("position while still paused");
+        assert!(
+            paused_a.abs_diff(paused_b) < 100_000_000,
+            "paused position moved: {paused_a} -> {paused_b}"
+        );
+
+        pipeline.play().expect("resume pipeline");
+        std::thread::sleep(std::time::Duration::from_millis(1000));
+        let resumed = pipeline.get_position().expect("position after resume");
+        assert!(
+            resumed > paused_b + 500_000_000,
+            "playback did not resume: before_pause={before_pause}, paused={paused_b}, resumed={resumed}"
+        );
+
+        pipeline.shutdown(true).expect("shutdown joins emitter");
+    }
+
+    #[test]
     fn volume_round_trips_through_pipeline() {
         let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/tone-10s.wav");
         if !input.exists() {
@@ -755,8 +875,8 @@ mod pending_state_tests {
     /// healthy tracks.
     #[test]
     fn is_playing_reports_pending_playing_state() {
-        let mut pipeline =
-            GstPipeline::new_dry_run(Path::new("/dev/null")).expect("dry-run pipeline builds");
+        let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/tone-10s.wav");
+        let mut pipeline = GstPipeline::new_dry_run(&input).expect("dry-run pipeline builds");
         assert!(!pipeline.is_playing(), "not playing before play()");
         pipeline.play().expect("play()");
         assert!(
@@ -764,5 +884,27 @@ mod pending_state_tests {
             "pending PLAYING must count as playing right after play()"
         );
         let _ = pipeline.shutdown(true);
+    }
+}
+
+#[cfg(test)]
+mod ca_file_property_tests {
+    use super::*;
+
+    #[test]
+    fn souphttpsrc_accepts_tls_database() {
+        gst::init().expect("gstreamer init");
+        let source = gst::ElementFactory::make("souphttpsrc")
+            .build()
+            .expect("souphttpsrc");
+        let ca_file = gstreamer_ca_file().expect("gstreamer CA bundle");
+        let database = gio::TlsFileDatabase::new(&ca_file).expect("GIO CA database");
+        source.set_property("tls-database", database);
+        assert!(
+            source
+                .property::<Option<gio::TlsDatabase>>("tls-database")
+                .is_some(),
+            "libsoup 3 must accept the modern tls-database property"
+        );
     }
 }

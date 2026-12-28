@@ -6,8 +6,9 @@
 //!   * read only the two session cookies we need through Tauri's Rust-side
 //!     cookie API (never through the system browser, never logged);
 //!   * exchange them for a short-lived `web_token` from Rust;
-//!   * store the session cookies in the Linux Secret Service (via the system
-//!     `secret-tool` binary — no new crate dependency for this spike);
+//!   * store the session cookies in the OS credential store (Windows
+//!     Credential Manager or Linux Secret Service) through the shared
+//!     `credential_store` module;
 //!   * run read-only `audio.search` and `catalog.getAudio` requests and return
 //!     sanitized metadata (no URLs, tokens or cookies in output/evidence).
 //!
@@ -15,8 +16,8 @@
 //! queue, KINETIC, library, playlists or GStreamer. Network requests are made
 //! through the system `curl` binary with secrets passed over stdin (never on
 //! the command line) because adding an HTTP crate was out of scope for this
-//! spike. A production provider must use a regular Rust HTTP client and the
-//! `keyring` crate (see report).
+//! spike. A production provider must use a regular Rust HTTP client; session
+//! storage already goes through the shared OS credential store.
 
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -34,7 +35,7 @@ use crate::vk::session::{
 };
 
 const AUTH_WINDOW_LABEL: &str = "vk-web02-auth";
-const AUTH_START_URL: &str = "https://vk.ru/";
+const AUTH_START_URL: &str = "https://m.vk.com/login";
 const VK_USER_AGENT: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0";
 const VK_WEB_TOKEN_URL: &str = "https://login.vk.ru/?act=web_token";
@@ -43,7 +44,10 @@ const VK_WEB_CLIENT_ID: &str = "6287487";
 const VK_API_VERSION: &str = "5.282";
 
 const AUTH_PROFILE_DIR: &str = "vk-web02-auth-profile";
-const EVIDENCE_PATH: &str = "/tmp/kay-vk-web02-evidence.json";
+
+fn evidence_path() -> std::path::PathBuf {
+    std::env::temp_dir().join("kay-vk-web02-evidence.json")
+}
 
 #[derive(Default)]
 pub struct VkWeb02State {
@@ -166,7 +170,7 @@ fn curl_post_form(
 }
 
 // ---------------------------------------------------------------------------
-// Secret Service storage (via existing system `secret-tool`, no new crate).
+// Session storage is handled by `crate::credential_store` (VK-WEB-02 items).
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
@@ -438,6 +442,20 @@ fn vk_method_call(method: &str, token: &str, params: &[(&str, &str)]) -> Result<
     Ok(value)
 }
 
+fn fetch_account_name(token: &str) -> Option<String> {
+    let value = vk_method_call("users.get", token, &[]).ok()?;
+    let user = value.get("response")?.as_array()?.first()?;
+    let first = user.get("first_name").and_then(|v| v.as_str()).unwrap_or("");
+    let last = user.get("last_name").and_then(|v| v.as_str()).unwrap_or("");
+    let name = format!("{} {}", first.trim(), last.trim());
+    let name = name.trim();
+    if name.is_empty() {
+        None
+    } else {
+        Some(name.to_string())
+    }
+}
+
 fn url_looks_m3u8(value: Option<&Value>) -> bool {
     let Some(raw) = value.and_then(|v| v.as_str()) else {
         return false;
@@ -553,7 +571,7 @@ fn test_catalog_get_audio(token: &str) -> Result<Value, String> {
 
 fn write_evidence(value: &Value) {
     if let Ok(bytes) = serde_json::to_vec_pretty(value) {
-        let _ = std::fs::write(EVIDENCE_PATH, bytes);
+        let _ = std::fs::write(evidence_path(), bytes);
     }
 }
 
@@ -905,6 +923,7 @@ pub fn vk_web02_complete_auth(app: AppHandle) -> Result<Value, String> {
     };
     store_session_cookies(&cookies).map_err(|error| error.to_string())?;
     let token = exchange_web_token(&cookies)?;
+    let account_name = fetch_account_name(&token.value);
     if let Ok(mut inner) = app.state::<VkWeb02State>().inner.lock() {
         inner.token = Some(CachedToken {
             value: token.value,
@@ -913,6 +932,9 @@ pub fn vk_web02_complete_auth(app: AppHandle) -> Result<Value, String> {
         });
     }
     let summary = json!({
+        "ok": true,
+        "connected": true,
+        "accountName": account_name,
         "stage": "complete_manual",
         "cookieNames": ["p", "remixsid"],
         "keyringStored": keyring_has_session().unwrap_or(false),
@@ -939,6 +961,7 @@ pub fn vk_web02_refresh(app: AppHandle) -> Result<Value, String> {
         .ok_or_else(|| "VK session is not connected".to_string())?;
     let token = exchange_web_token(&cookies)?;
     let lifetime = token.expires - now_unix();
+    let account_name = fetch_account_name(&token.value);
     if let Ok(mut inner) = app.state::<VkWeb02State>().inner.lock() {
         inner.token = Some(CachedToken {
             value: token.value,
@@ -948,7 +971,9 @@ pub fn vk_web02_refresh(app: AppHandle) -> Result<Value, String> {
     }
     Ok(json!({
         "ok": true,
+        "connected": true,
         "refreshed": true,
+        "accountName": account_name,
         "userIdPresent": token.user_id > 0,
         "lifetimeSeconds": lifetime,
     }))
@@ -1002,7 +1027,7 @@ pub fn vk_web02_diag(app: AppHandle) -> Result<Value, String> {
         "diagnostics": diag,
         "webviewLabels": window_labels,
         "keyring": keyring,
-        "evidenceFile": std::fs::read(EVIDENCE_PATH)
+        "evidenceFile": std::fs::read(evidence_path())
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()),
     }))
@@ -1024,7 +1049,7 @@ pub fn vk_web02_status(app: AppHandle) -> Result<Value, String> {
         })
     });
     let summary = inner.summary.clone().or_else(|| {
-        std::fs::read(EVIDENCE_PATH)
+        std::fs::read(evidence_path())
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
     });

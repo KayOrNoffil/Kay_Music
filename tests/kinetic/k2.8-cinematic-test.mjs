@@ -663,7 +663,7 @@ test("camera audio response stays bounded and cannot move position", () => {
 // 15. Light aim and contrast
 // ---------------------------------------------------------------------------
 
-test("light follows the phrase: the active word moves the aim", async () => {
+test("light follows the phrase: the active word does not move the aim", async () => {
   const { KineticCanvasRenderer } = await import(
     "../../src/kinetic/kinetic-canvas-renderer.ts"
   );
@@ -774,8 +774,8 @@ test("light follows the phrase: the active word moves the aim", async () => {
   ]);
   assert.ok(left && right, "light arcs must be drawn");
   assert.ok(
-    right.x > left.x + 40,
-    `light did not follow the active word (${left.x} -> ${right.x})`,
+    Math.abs(right.x - left.x) < 0.1,
+    `the active word moved the aim (${left.x} -> ${right.x})`,
   );
 });
 

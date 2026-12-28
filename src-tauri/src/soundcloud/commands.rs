@@ -207,6 +207,14 @@ fn open_web_auth_window(app: &tauri::AppHandle) -> Result<(), String> {
             let url: Url = WEB_SIGNIN_URL
                 .parse()
                 .map_err(|_| "invalid SoundCloud sign-in URL".to_string())?;
+            let data_dir = inner
+                .path()
+                .app_data_dir()
+                .map_err(|_| "failed to resolve SoundCloud login data directory".to_string())?
+                .join("soundcloud-web-auth-profile");
+            std::fs::create_dir_all(&data_dir).map_err(|_| {
+                "failed to create SoundCloud login data directory".to_string()
+            })?;
             let window = WebviewWindowBuilder::new(
                 &inner,
                 WEB_AUTH_WINDOW_LABEL,
@@ -215,7 +223,7 @@ fn open_web_auth_window(app: &tauri::AppHandle) -> Result<(), String> {
             .title("KAY Music — SoundCloud login")
             .inner_size(1000.0, 760.0)
             .center()
-            .incognito(true)
+            .data_directory(data_dir)
             .build()
             .map_err(|_| "failed to open isolated SoundCloud login window".to_string())?;
             let _ = window.set_focus();
@@ -467,7 +475,9 @@ pub async fn soundcloud_auth_status(app: tauri::AppHandle) -> Result<SoundCloudA
 /// Opens the isolated ephemeral WebView for manual SoundCloud sign-in.
 /// Only `oauth_token` is extracted in Rust and stored in Secret Service.
 #[tauri::command]
-pub fn soundcloud_web_connect(app: tauri::AppHandle) -> Result<SoundCloudAuthStatus, String> {
+pub async fn soundcloud_web_connect(
+    app: tauri::AppHandle,
+) -> Result<SoundCloudAuthStatus, String> {
     let state = app.state::<SoundCloudWebAuthState>();
     let (pending_id, cancel) = state.begin_pending()?;
     state.set_last_error(None);

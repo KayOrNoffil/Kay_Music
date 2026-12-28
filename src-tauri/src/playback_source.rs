@@ -101,13 +101,15 @@ impl PlaybackSource {
     pub fn gstreamer_uri(&self) -> Result<String, String> {
         match self {
             Self::LocalFile(path) => {
-                if path.is_absolute() {
-                    Ok(format!("file://{}", path.to_string_lossy()))
+                let absolute = if path.is_absolute() {
+                    path.clone()
                 } else {
-                    let absolute = std::fs::canonicalize(path)
-                        .map_err(|e| format!("failed to canonicalize path: {e}"))?;
-                    Ok(format!("file://{}", absolute.to_string_lossy()))
-                }
+                    std::fs::canonicalize(path)
+                        .map_err(|e| format!("failed to canonicalize path: {e}"))?
+                };
+                url::Url::from_file_path(&absolute)
+                    .map(|uri| uri.to_string())
+                    .map_err(|_| "failed to build file URI".to_string())
             }
             Self::RemoteUri(remote) => {
                 if remote.uri.starts_with("https://")
@@ -159,9 +161,12 @@ mod tests {
 
     #[test]
     fn local_source_display_path_matches_input() {
-        let source = PlaybackSource::local("/music/song.mp3");
-        assert_eq!(source.display_path(), "/music/song.mp3");
-        assert_eq!(source.gstreamer_uri().unwrap(), "file:///music/song.mp3");
+        let path = std::env::temp_dir().join("song.mp3");
+        let source = PlaybackSource::local(&path);
+        assert_eq!(source.display_path(), path.to_string_lossy());
+        let uri = source.gstreamer_uri().unwrap();
+        assert_eq!(uri, url::Url::from_file_path(&path).unwrap().to_string());
+        assert!(uri.starts_with("file:///"));
         assert!(source.local_path().is_some());
         assert!(source.remote_source().is_none());
     }

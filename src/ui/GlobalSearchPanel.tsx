@@ -45,6 +45,7 @@ export type GlobalSearchSource = "all" | "vk" | "soundcloud";
 
 export interface GlobalSearchPanelProps {
   vkLibraryDocument: VkLibraryDocumentDto | null;
+  vkConnected: boolean;
   pendingVkActions: Record<string, VkActionKind>;
   vkCollectionError: string | null;
   soundcloudStatus: SoundCloudProviderStatusDto | null;
@@ -105,14 +106,22 @@ export function GlobalSearchPanel(props: GlobalSearchPanelProps) {
       setScError(null);
       return;
     }
-    const searchVk = (source === "all" || source === "vk") && kindSupportedByVk;
+    const wantsVk = (source === "all" || source === "vk") && kindSupportedByVk;
+    const searchVk = wantsVk && props.vkConnected;
     const searchSc = source === "all" || source === "soundcloud";
     if (!searchVk && !searchSc) {
-      setVkError("Выбранный источник не поддерживает этот тип поиска.");
+      setVkError(
+        wantsVk
+          ? "VK не подключён. Подключите VK в настройках → Источники."
+          : "Выбранный источник не поддерживает этот тип поиска.",
+      );
       return;
     }
     setBusy(true);
     resetResults();
+    if (wantsVk && !props.vkConnected) {
+      setVkError("VK не подключён. Подключите VK в настройках → Источники.");
+    }
 
     const tasks: Promise<void>[] = [];
     if (searchVk) {
@@ -280,6 +289,13 @@ export function GlobalSearchPanel(props: GlobalSearchPanelProps) {
           Поиск VK по этому типу не выполняется.
         </div>
       )}
+      {(source === "all" || source === "vk") &&
+        kindSupportedByVk &&
+        !props.vkConnected && (
+          <div className="vk-library-notice warning" role="status">
+            VK не подключён. Подключите VK в настройках → Источники.
+          </div>
+        )}
 
       {(vkError || props.vkCollectionError) && (
         <div className="vk-search-notice error" role="alert">

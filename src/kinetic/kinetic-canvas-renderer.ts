@@ -29,6 +29,16 @@ interface DrawFrame {
   rotate: number;
 }
 
+// One foreground word in its current drawn form. Transition light aims at
+// these entries, not at state.placedWords, because carried/incoming words are
+// still moving and outgoing words are still visible.
+interface LightWord {
+  word: PlacedWord;
+  wordState: WordVisualState | undefined;
+  visibility: number;
+  revealEnabled: boolean;
+}
+
 const IDENTITY_FRAME: DrawFrame = {
   opacity: 1,
   scale: 1,
@@ -108,6 +118,24 @@ function wordStateFor(
   return states[index];
 }
 
+// A left/right-aligned word is anchored at its glyph edge, not its visual
+// centre. Light aim and the word glow must follow the glyph, otherwise the
+// light sits at the safe-area edge for edge-aligned shots (LEDGER).
+function wordCenterX(
+  word: PlacedWord,
+  reveal: number,
+  active: number,
+): number {
+  const scale =
+    word.scale *
+    (1 - WORD_REVEAL_SCALE + WORD_REVEAL_SCALE * reveal) *
+    (1 + WORD_ACTIVE_SCALE * active);
+  const half = ((word.textWidth ?? 0) * scale) / 2;
+  if (word.align === "left") return word.x + half;
+  if (word.align === "right") return word.x - half;
+  return word.x;
+}
+
 export class KineticCanvasRenderer {
   private theme: KineticTheme = { ...DEFAULT_KINETIC_THEME };
   private gradientCache = new Map<string, CanvasGradient>();
@@ -120,8 +148,19 @@ export class KineticCanvasRenderer {
   // eased with a long time constant so appearing words never snap it.
   private lightX = 0.5;
   private lightY = 0.45;
+  private lightTargetX = 0.5;
+  private lightTargetY = 0.45;
   private lightInitialised = false;
   private lastLightAtMs = 0;
+  // KINETIC-08: a shot change gets its own aim, independent of the word set
+  // used for drawing. aimFrom stays fixed for the whole transition; aimTo is
+  // the settled incoming phrase. Re-entering a transition starts a new one.
+  private aimTransition: {
+    scene: SceneComposition;
+    previous: SceneComposition;
+    fromX: number;
+    fromY: number;
+  } | null = null;
   private readonly layerOrder = new WeakMap<SceneComposition, SceneLayer[]>();
   private readonly retiringSnapshots = new Map<
     SceneComposition,
@@ -159,8 +198,14 @@ export class KineticCanvasRenderer {
       transition.progress < 1;
     const p = clamp01(transition.progress);
     const ease = easeOutCubic(p);
+    const transitionWords =
+      activeTransition && previous
+        ? this.resolveTransitionWords(state, scene, previous, width, height)
+        : null;
 
-    // The ambient light aims at the phrase that is actually on screen.
+    // KINETIC-08: the light follows the incoming phrase, never the ephemeral
+    // carried/outgoing word set that is assembled only for drawing. The target
+    // stays continuous across a shot change through its own interpolation.
     this.updateLightAim(state, width, height, elapsedMs);
 
     // Backdrop crossfade: the incoming scene's atmosphere/depth/light is drawn
@@ -179,69 +224,20 @@ export class KineticCanvasRenderer {
     this.drawVignette(ctx, width, height, 1);
 
     if (activeTransition && previous) {
-      const frames = transitionFrames(
-        transition.kind as TransitionKind,
-        transition.progress,
-        width,
-        height,
-      );
-
-      const prevForeground =
-        previous.layers.find((layer) => layer.kind === "foreground")?.words ??
-        [];
-      const nextForeground =
-        scene.layers.find((layer) => layer.kind === "foreground")?.words ??
-        [];
-      const { matches, outgoingOnly, incomingOnly } = matchWords(
-        prevForeground,
-        nextForeground,
-      );
-
       const layerOpacity = clamp01(scene.layers.find((layer) => layer.kind === "foreground")?.opacity ?? 1);
 
       ctx.save();
       this.applyCamera(ctx, state.camera, width, height, 1);
 
-      // Matched (carried) words interpolate from outgoing to incoming position,
-      // preserving spatial continuity instead of teleporting.
-      for (const { outgoing, incoming } of matches) {
-        const carried: PlacedWord = {
-          ...incoming,
-          x: lerp(outgoing.x, incoming.x, ease),
-          y: lerp(outgoing.y, incoming.y, ease),
-          scale: lerp(outgoing.scale, incoming.scale, ease),
-          rotate: lerp(outgoing.rotate, incoming.rotate, ease),
-          opacity: incoming.opacity,
-        };
-        this.drawWord(ctx, carried, state, layerOpacity, false);
-      }
-
-      // Outgoing-only words exit: slide with the transition frame and fade out.
-      for (const word of outgoingOnly) {
-        const f = frames.outgoing;
-        const exiting: PlacedWord = {
-          ...word,
-          x: word.x + f.translateX,
-          y: word.y + f.translateY,
-          scale: word.scale * f.scale,
-          rotate: word.rotate + f.rotate,
-          opacity: word.opacity * f.opacity * (1 - p),
-        };
-        this.drawWord(ctx, exiting, state, layerOpacity, false);
-      }
-
-      // Incoming-only words enter: slide with the transition frame and fade in.
-      for (const word of incomingOnly) {
-        const f = frames.incoming;
-        const entering: PlacedWord = {
-          ...word,
-          x: word.x + f.translateX,
-          y: word.y + f.translateY,
-          scale: word.scale * f.scale,
-          rotate: word.rotate + f.rotate,
-          opacity: word.opacity * f.opacity * p,
-        };
-        this.drawWord(ctx, entering, state, layerOpacity, true);
+      for (const entry of transitionWords ?? []) {
+        this.drawWord(
+          ctx,
+          entry.word,
+          state,
+          layerOpacity,
+          entry.revealEnabled,
+          entry.wordState,
+        );
       }
 
       ctx.restore();
@@ -544,7 +540,7 @@ export class KineticCanvasRenderer {
     // Local glow under the word being sung: one cached sprite, additive, low
     // alpha. Never applied to more than the active word so the frame stays calm.
     if (wordState && wordState.active > 0.02) {
-      this.drawWordGlow(ctx, word, active, opacity);
+      this.drawWordGlow(ctx, word, active, opacity, reveal);
     }
 
     ctx.save();
@@ -600,6 +596,7 @@ export class KineticCanvasRenderer {
     word: PlacedWord,
     active: number,
     opacity: number,
+    reveal = 1,
   ): void {
     if (typeof (ctx as { drawImage?: unknown }).drawImage !== "function") return;
     const radius =
@@ -617,7 +614,7 @@ export class KineticCanvasRenderer {
     );
     ctx.drawImage(
       sprite.canvas as CanvasImageSource,
-      word.x - size / 2,
+      wordCenterX(word, reveal, active) - size / 2,
       word.y - size / 2,
       size,
       size,
@@ -782,47 +779,219 @@ export class KineticCanvasRenderer {
     return sprite;
   }
 
-  // Ambient light aim: the weighted centroid of the words that are actually on
-  // screen (active word weighted highest), transformed through the camera and
-  // eased with a long time constant. This is what makes the light feel like it
-  // belongs to the phrase instead of to a fixed backdrop coordinate.
+  // Build the foreground that is actually being drawn during a shot change.
+  // The renderer and the light aim share this list so a carried word's
+  // interpolated position, an outgoing word's fade, and an incoming word's
+  // entrance cannot drift from the light target.
+  private resolveTransitionWords(
+    state: KineticRenderState,
+    scene: SceneComposition,
+    previous: SceneComposition,
+    width: number,
+    height: number,
+  ): LightWord[] {
+    const p = clamp01(scene.transition.progress);
+    const ease = easeOutCubic(p);
+    const frames = transitionFrames(
+      scene.transition.kind as TransitionKind,
+      scene.transition.progress,
+      width,
+      height,
+    );
+    const prevForeground =
+      previous.layers.find((layer) => layer.kind === "foreground")?.words ?? [];
+    const nextForeground =
+      scene.layers.find((layer) => layer.kind === "foreground")?.words ?? [];
+    const { matches, outgoingOnly, incomingOnly } = matchWords(
+      prevForeground,
+      nextForeground,
+    );
+    const words: LightWord[] = [];
+
+    // Matched (carried) words interpolate from outgoing to incoming position,
+    // preserving spatial continuity instead of teleporting.
+    for (const { outgoing, incoming } of matches) {
+      const carried: PlacedWord = {
+        ...incoming,
+        x: lerp(outgoing.x, incoming.x, ease),
+        y: lerp(outgoing.y, incoming.y, ease),
+        scale: lerp(outgoing.scale, incoming.scale, ease),
+        rotate: lerp(outgoing.rotate, incoming.rotate, ease),
+        opacity: incoming.opacity,
+      };
+      words.push({
+        word: carried,
+        wordState: wordStateFor(state, carried),
+        visibility: incoming.opacity,
+        revealEnabled: true,
+      });
+    }
+
+    // Outgoing-only words exit: slide with the transition frame and fade out.
+    for (const word of outgoingOnly) {
+      const f = frames.outgoing;
+      const exiting: PlacedWord = {
+        ...word,
+        x: word.x + f.translateX,
+        y: word.y + f.translateY,
+        scale: word.scale * f.scale,
+        rotate: word.rotate + f.rotate,
+        opacity: word.opacity * f.opacity * (1 - p),
+      };
+      words.push({
+        word: exiting,
+        wordState: undefined,
+        visibility: exiting.opacity,
+        revealEnabled: false,
+      });
+    }
+
+    // Incoming-only words enter: slide with the transition frame and fade in.
+    for (const word of incomingOnly) {
+      const f = frames.incoming;
+      const entering: PlacedWord = {
+        ...word,
+        x: word.x + f.translateX,
+        y: word.y + f.translateY,
+        scale: word.scale * f.scale,
+        rotate: word.rotate + f.rotate,
+        opacity: word.opacity * f.opacity * p,
+      };
+      words.push({
+        word: entering,
+        wordState: wordStateFor(state, entering),
+        visibility: entering.opacity,
+        revealEnabled: true,
+      });
+    }
+
+    return words;
+  }
+
+  // KINETIC-08: aim at the visible phrase, not at the word being sung. The
+  // original Kinetic light ignores the active word; KAY previously multiplied
+  // it into both the centre and the weight, so every word change moved the
+  // large background pool even though the composition was locked.
+  //
+  // Coordinates are projected per text layer with that layer's real parallax,
+  // matching drawTextScene. The revealed word also rises by offsetY before it
+  // is projected, so aim follows the glyphs actually on screen.
+  private phraseLightTarget(
+    state: KineticRenderState,
+    scene: SceneComposition,
+    width: number,
+    height: number,
+  ): { x: number; y: number } | null {
+    const camera = cameraToTransform(state.camera);
+    let sum = 0;
+    let sx = 0;
+    let sy = 0;
+
+    for (const layer of this.sortedTextLayers(scene)) {
+      const factor = clamp01(layer.cameraParallax);
+      const zoom = 1 + (camera.scale - 1) * factor;
+      const rotate = (camera.rotate * factor * Math.PI) / 180;
+      const cos = Math.cos(rotate);
+      const sin = Math.sin(rotate);
+      const opacity = clamp01(layer.opacity);
+
+      for (const word of layer.words) {
+        const ws = wordStateFor(state, word);
+        const reveal = ws ? ws.reveal : 1;
+        const focal = word.role === "display" || word.role === "accent";
+        const weight =
+          (focal ? 1.6 : 0.55) * (0.15 + reveal) * word.opacity * opacity;
+        if (!(weight > 0)) continue;
+
+        const centerX = wordCenterX(word, reveal, 0);
+        const centerY =
+          word.y + (1 - reveal) * word.fontSize * WORD_REVEAL_RISE_EM;
+        // Rotate the glyph centre around the word anchor exactly as drawWord
+        // does after its translate(word.x, word.y + offsetY) and rotate().
+        const wordRotate = (word.rotate * Math.PI) / 180;
+        const glyphDx = centerX - word.x;
+        const gx = word.x + glyphDx * Math.cos(wordRotate);
+        const gy = centerY + glyphDx * Math.sin(wordRotate);
+
+        const dx = gx - width / 2;
+        const dy = gy - height / 2;
+        const px =
+          width / 2 + camera.translateX * factor +
+          (dx * cos - dy * sin) * zoom;
+        const py =
+          height / 2 + camera.translateY * factor +
+          (dx * sin + dy * cos) * zoom;
+
+        sum += weight;
+        sx += px * weight;
+        sy += py * weight;
+      }
+    }
+
+    if (!(sum > 0)) return null;
+    return {
+      x: sx / sum / Math.max(1, width),
+      y: sy / sum / Math.max(1, height),
+    };
+  }
+
+  // Ambient light aim: a stable target for the phrase plus a separate
+  // transition interpolation. The low-pass filter below still supplies the
+  // long, smooth movement; KINETIC-08 only removes the steps that made the
+  // filter's velocity jump.
   private updateLightAim(
     state: KineticRenderState,
     width: number,
     height: number,
     elapsedMs: number,
   ): void {
-    const words = state.placedWords;
-    let sum = 0;
-    let cx = 0;
-    let cy = 0;
-    for (const word of words) {
-      const ws = wordStateFor(state, word);
-      const reveal = ws ? ws.reveal : 1;
-      const active = ws ? ws.active : 0;
-      const focal = word.role === "display" || word.role === "accent";
-      const weight = (focal ? 1.6 : 0.55) * (0.15 + reveal) * (1 + 1.5 * active);
-      if (weight <= 0) continue;
-      sum += weight;
-      cx += word.x * weight;
-      cy += word.y * weight;
-    }
-    const camera = state.camera;
-    let targetX: number;
-    let targetY: number;
-    if (sum > 0) {
-      cx /= sum;
-      cy /= sum;
-      const dx = cx - width / 2;
-      const dy = cy - height / 2;
-      const cos = Math.cos((camera.rotate * Math.PI) / 180);
-      const sin = Math.sin((camera.rotate * Math.PI) / 180);
-      targetX = (width / 2 + (dx * cos - dy * sin) * camera.zoom + camera.x) / Math.max(1, width);
-      targetY = (height / 2 + (dx * sin + dy * cos) * camera.zoom + camera.y) / Math.max(1, height);
+    const scene = state.scene;
+    if (!scene) return;
+    const phrase = this.phraseLightTarget(state, scene, width, height);
+    const targetPhraseX = phrase ? phrase.x : this.lightTargetX;
+    const targetPhraseY = phrase ? phrase.y : this.lightTargetY;
+    let targetX = targetPhraseX;
+    let targetY = targetPhraseY;
+
+    const previous = state.previousScene;
+    const transition = scene.transition;
+    const activeTransition =
+      previous !== null &&
+      previous !== undefined &&
+      transition.kind !== "none" &&
+      transition.progress < 1;
+
+    if (activeTransition && previous) {
+      let aim = this.aimTransition;
+      if (
+        !aim ||
+        aim.scene !== scene ||
+        aim.previous !== previous
+      ) {
+        // Freeze the old target for the whole shot change. If another
+        // transition interrupts this one, start from the current aim target so
+        // the light never jumps back.
+        aim = {
+          scene,
+          previous,
+          fromX: this.lightInitialised ? this.lightTargetX : targetPhraseX,
+          fromY: this.lightInitialised ? this.lightTargetY : targetPhraseY,
+        };
+        this.aimTransition = aim;
+      }
+      // Smoothstep rather than easeOutCubic: both ends have zero slope, so the
+      // light target neither starts with a velocity step at entry nor stops
+      // against one at exit.
+      const p = clamp01(transition.progress);
+      const amount = p * p * (3 - 2 * p);
+      targetX = lerp(aim.fromX, targetPhraseX, amount);
+      targetY = lerp(aim.fromY, targetPhraseY, amount);
     } else {
-      targetX = this.lightX;
-      targetY = this.lightY;
+      this.aimTransition = null;
     }
+
+    this.lightTargetX = targetX;
+    this.lightTargetY = targetY;
     if (!this.lightInitialised) {
       this.lightX = targetX;
       this.lightY = targetY;
@@ -854,7 +1023,12 @@ export class KineticCanvasRenderer {
     const key = `phrase-shadow|${width}|${height}|${shadowCore}|${shadowMid}`;
     let gradient = this.gradientCache.get(key);
     if (!gradient) {
-      gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+      // K2.8.5: the gradient is cached in origin-relative space and moved with
+      // translate() below. Previously its focal point was baked in at the first
+      // frame, so the shadow stayed pinned while the ambient light followed the
+      // phrase. The cache key no longer needs cx/cy and the gradient is still
+      // built once per size/color combination instead of once per frame.
+      gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
       gradient.addColorStop(0, shadowCore);
       gradient.addColorStop(0.55, shadowMid);
       gradient.addColorStop(1, "rgba(0,0,0,0)");
@@ -862,8 +1036,9 @@ export class KineticCanvasRenderer {
     }
     ctx.save();
     ctx.globalAlpha = clamp01(strength);
+    ctx.translate(cx, cy);
     ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, width, height);
+    ctx.fillRect(-cx, -cy, width, height);
     ctx.restore();
   }
 

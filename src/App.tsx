@@ -10,6 +10,8 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+// KAY KINETIC-04 temporary DEV-only diagnostics (no-op unless enabled).
+import { kineticDiag } from "./kinetic/kinetic-diagnostics.ts";
 import "./styles/tokens.css";
 import "./styles/themes.css";
 import "./styles/base.css";
@@ -47,7 +49,7 @@ import {
   type LyricTimeline,
   type LyricsSyncState,
 } from "./lyrics/lyrics-timeline";
-import { selectLyricsView } from "./lyrics/lyrics-presentation";
+import { selectLyricsView, type LyricsView } from "./lyrics/lyrics-presentation";
 import { parseLrc } from "./lyrics/lrc-parser.ts";
 import { buildLyricsRequestContext } from "./lyrics/lyrics-request.ts";
 import {
@@ -67,12 +69,29 @@ import {
   type LyricsSeekSelection,
 } from "./lyrics/lyrics-seek";
 import { LyricsStage } from "./lyrics/LyricsStage";
+import {
+  getDemoLyricIndex,
+  setDemoLyricIndex,
+  subscribeDemoLyricIndex,
+  useDemoLyricIndex,
+} from "./lyrics/demo-lyric-store";
+import {
+  getLiveLyricIndex,
+  setLiveLyricIndex,
+  subscribeLiveLyricIndex,
+  useLiveLyricIndex,
+} from "./lyrics/live-lyric-store";
 import { syncLyricsToVisualizer } from "./lyrics/visualizer-sync";
 import {
   KineticController,
   type KineticViewSize,
 } from "./kinetic";
 import { SHOT_IDS, type ShotId } from "./kinetic/shot-types";
+import {
+  getKineticScene,
+  setKineticScene,
+  useKineticScene,
+} from "./kinetic/kinetic-scene-store";
 import {
   readDemoOptions,
   startDemoDriver,
@@ -223,6 +242,15 @@ import {
   type VkPlaylistDto,
 } from "./player/vk-playlists";
 import {
+  vkAuthErrorText,
+  type VkAuthPhase,
+  type VkWebAuthCompleteDto,
+  type VkWebAuthDisconnectDto,
+  type VkWebAuthOpenDto,
+  type VkWebAuthRefreshDto,
+  type VkWebAuthStatusDto,
+} from "./player/vk-auth";
+import {
   storedTrackToSnapshot,
   vkCollectionStateFor,
   vkLibraryNeedsEnrichment,
@@ -239,7 +267,10 @@ import {
 import { buildMprisUpdate, type MprisCommand } from "./player/mpris-bridge";
 import { prefersReducedMotion } from "./ui/reduced-motion";
 import { useVirtualRows } from "./ui/virtual-list";
-import { CreativeWorkspace } from "./ui/creative/CreativeWorkspace";
+import {
+  CreativeWorkspace,
+  type CreativeWorkspaceProps,
+} from "./ui/creative/CreativeWorkspace";
 import {
   applyCreativeToDocument,
   sanitizeCreativeSettings,
@@ -779,6 +810,68 @@ function LibraryTrackList(props: {
   );
 }
 
+// KAY KINETIC-06: only the visible lyrics stage subscribes to the DEMO line
+// index. The root App and the KINETIC canvas are not part of this render.
+function DemoLyricsStage({ view }: { view: LyricsView }) {
+  const demoLyricIndex = useDemoLyricIndex();
+
+  if (view.kind !== "lines") {
+    return <LyricsStage view={view} />;
+  }
+
+  const lineCount = view.lines.length;
+  const activeIndex =
+    lineCount === 0
+      ? -1
+      : ((Math.trunc(demoLyricIndex) % lineCount) + lineCount) % lineCount;
+
+  return <LyricsStage view={{ ...view, activeIndex }} />;
+}
+
+// KAY KINETIC-10: the LIVE active line now lives outside root state. Only the
+// visible lyrics stage subscribes and receives the real active index.
+function LiveLyricsStage({
+  view,
+  onSeekLine,
+}: {
+  view: LyricsView;
+  onSeekLine?: (selection: LyricsSeekSelection) => void;
+}) {
+  const liveLyricIndex = useLiveLyricIndex();
+
+  if (view.kind !== "lines") {
+    return <LyricsStage view={view} onSeekLine={onSeekLine} />;
+  }
+
+  const lineCount = view.lines.length;
+  const activeIndex =
+    lineCount === 0
+      ? -1
+      : Math.min(Math.max(Math.trunc(liveLyricIndex), -1), lineCount - 1);
+
+  return (
+    <LyricsStage
+      view={{ ...view, activeIndex }}
+      onSeekLine={onSeekLine}
+    />
+  );
+}
+
+// KAY KINETIC-10: auto scene changes arrive from the render tick. Only the
+// creative workspace needs that scene, so it subscribes without re-rendering
+// the root shell, queue and playlist dates.
+function KineticWorkspaceStage(
+  props: Omit<CreativeWorkspaceProps, "activeScene">,
+) {
+  const activeKineticScene = useKineticScene();
+  return (
+    <CreativeWorkspace
+      {...props}
+      activeScene={props.settings.scenePin ?? activeKineticScene}
+    />
+  );
+}
+
 function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const visualizerRef = useRef<KayVisualizer | null>(null);
@@ -789,7 +882,6 @@ function App() {
   const clientIdRef = useRef("");
   const lastFrameAtRef = useRef(0);
   const invalidFrameRef = useRef(false);
-  const demoLyricIndexRef = useRef(0);
   const activeLoadRef = useRef<ActiveLoad>(DEMO_ACTIVE_LOAD);
   const loadRequestSeqRef = useRef(0);
   const libraryDocRef = useRef<LibraryDocument>(emptyLibraryDocument());
@@ -852,9 +944,6 @@ function App() {
     },
     [],
   );
-  const [activeKineticScene, setActiveKineticScene] = useState<ShotId | null>(
-    () => initialCreativeRef.current?.scenePin ?? null,
-  );
   const activeKineticSceneRef = useRef<ShotId | null>(null);
   const [systemReducedMotion, setSystemReducedMotion] = useState<boolean>(
     () =>
@@ -871,7 +960,6 @@ function App() {
   const [volume, setVolumeLevel] = useState(1);
   const [dragActive, setDragActive] = useState(false);
   const [ipcError, setIpcError] = useState<string | null>(null);
-  const [demoLyricIndex, setDemoLyricIndex] = useState(0);
   const [libraryDoc, setLibraryDoc] = useState<LibraryDocument>(
     emptyLibraryDocument,
   );
@@ -915,6 +1003,13 @@ function App() {
   );
   const [vkEnriching, setVkEnriching] = useState(false);
   const [vkEnrichError, setVkEnrichError] = useState<string | null>(null);
+  const [vkAuthPhase, setVkAuthPhase] =
+    useState<VkAuthPhase>("connecting");
+  const [vkAuthAccountName, setVkAuthAccountName] = useState<string | null>(
+    null,
+  );
+  const [vkAuthError, setVkAuthError] = useState<string | null>(null);
+  const [vkAuthBusy, setVkAuthBusy] = useState(false);
   const [vkPlaylistsDoc, setVkPlaylistsDoc] =
     useState<VkPlaylistsDocumentDto | null>(null);
   const [vkPlaylistsLoaded, setVkPlaylistsLoaded] = useState(false);
@@ -1082,7 +1177,6 @@ function App() {
   const [lyricsState, setLyricsState] = useState<LyricsDisplayState>("IDLE");
   const [lyricsPlainText, setLyricsPlainText] = useState("");
   const [lyricsTimeline, setLyricsTimeline] = useState<LyricTimeline>(EMPTY_LYRIC_TIMELINE);
-  const [liveLyricIndex, setLiveLyricIndex] = useState(-1);
   const [lyricsSourceLabel, setLyricsSourceLabel] = useState("—");
   const [lyricsActiveLrclibId, setLyricsActiveLrclibId] = useState<string | null>(null);
   const [lyricsPinnedId, setLyricsPinnedId] = useState<string | null>(null);
@@ -1508,14 +1602,14 @@ function App() {
     const initialScene = initialState.motionPreset as ShotId | null;
     if (initialScene) {
       activeKineticSceneRef.current = initialScene;
-      setActiveKineticScene(initialScene);
+      setKineticScene(initialScene);
     }
     visualizer.setKineticTickCallback((nowMs) => {
       const state = controller.tick(nowMs, measureText);
       const shot = state.motionPreset as ShotId | null;
       if (shot && shot !== activeKineticSceneRef.current) {
         activeKineticSceneRef.current = shot;
-        setActiveKineticScene(shot);
+        setKineticScene(shot);
       }
       if (import.meta.env.DEV) {
         // Dev-only inspection hook used by the visual verification harness.
@@ -1583,7 +1677,7 @@ function App() {
     }
     const shot = state.motionPreset as ShotId | null;
     activeKineticSceneRef.current = shot;
-    setActiveKineticScene(shot);
+    setKineticScene(shot);
   }, [
     systemReducedMotion,
     creative.reduceMotion,
@@ -1622,11 +1716,15 @@ function App() {
   useEffect(() => {
     const controller = kineticControllerRef.current;
     const visualizer = visualizerRef.current;
-    if (controller && visualizer) {
+    if (!controller || !visualizer) {
+      return;
+    }
+
+    const syncKineticTrack = () => {
       const source = activeSource;
       const timeline = lyricsTimeline;
-      const activeIndex =
-        source === "LIVE" ? liveLyricIndex : demoLyricIndex;
+      const demoIndex = getDemoLyricIndex();
+      const activeIndex = source === "LIVE" ? getLiveLyricIndex() : demoIndex;
       controller.updateTrack({
         source,
         timeline,
@@ -1641,20 +1739,26 @@ function App() {
         durationMs: liveStatus?.durationMs ?? null,
         demoLines: LYRICS,
         demoTimedLines: DEMO_TIMED_LINES,
-        demoIndex: demoLyricIndex,
+        demoIndex,
       });
       const size = viewSizeFromCanvas();
       if (size) {
         controller.setViewSize(size);
       }
       visualizer.setKineticRenderState(controller.getRenderState(measureText));
-    }
+    };
+
+    syncKineticTrack();
+    const unsubscribeDemo = subscribeDemoLyricIndex(syncKineticTrack);
+    const unsubscribeLive = subscribeLiveLyricIndex(syncKineticTrack);
+    return () => {
+      unsubscribeDemo();
+      unsubscribeLive();
+    };
   }, [
     lyricsPlainText,
     lyricsState,
     lyricsTimeline,
-    liveLyricIndex,
-    demoLyricIndex,
     activeSource,
     trackName,
     activeTrackPath,
@@ -1703,7 +1807,6 @@ function App() {
     livePositionRef.current = 0;
     syncProgress(0, 0);
     clearLyricsTimeline(null, true);
-    demoLyricIndexRef.current = 0;
     setDemoLyricIndex(0);
     visualizerRef.current?.resetAudio();
 
@@ -1862,6 +1965,193 @@ function App() {
       // Cancellation is best-effort; the import result still updates UI.
     }
   }, [isTauriRuntime]);
+
+  // ---------- VK Windows UI auth (existing vk_web02 session flow) ----------
+
+  const refreshVkAuthStatus = useCallback(async () => {
+    if (!isTauriRuntime) {
+      setVkAuthPhase("disconnected");
+      return;
+    }
+    let storedSession = false;
+    try {
+      const status = await invoke<VkWebAuthStatusDto>("vk_web02_status");
+      storedSession = status.keyringHasSession;
+    } catch (error) {
+      setVkAuthPhase("auth_error");
+      setVkAuthError(vkAuthErrorText(error));
+      return;
+    }
+    if (!storedSession) {
+      setVkAuthPhase("disconnected");
+      setVkAuthAccountName(null);
+      setVkAuthError(null);
+      return;
+    }
+    setVkAuthPhase("connecting");
+    setVkAuthError(null);
+    try {
+      const refreshed = await invoke<VkWebAuthRefreshDto>("vk_web02_refresh");
+      if (!refreshed.ok) {
+        setVkAuthPhase("session_expired");
+        setVkAuthAccountName(null);
+        return;
+      }
+      setVkAuthPhase("connected");
+      setVkAuthAccountName(refreshed.accountName ?? null);
+    } catch (error) {
+      setVkAuthPhase("session_expired");
+      setVkAuthAccountName(null);
+      setVkAuthError(vkAuthErrorText(error));
+    }
+  }, [isTauriRuntime]);
+
+  const connectVk = useCallback(async () => {
+    if (!isTauriRuntime) {
+      setVkAuthError("Подключение VK доступно только в приложении KAY.");
+      return;
+    }
+    setVkAuthBusy(true);
+    setVkAuthError(null);
+    setVkAuthAccountName(null);
+    setVkAuthPhase("connecting");
+    try {
+      await invoke<VkWebAuthOpenDto>("vk_web02_open_auth");
+      setVkAuthPhase("awaiting_auth");
+      setVkAuthBusy(false);
+    } catch (error) {
+      setVkAuthPhase("auth_error");
+      setVkAuthError(vkAuthErrorText(error));
+      setVkAuthBusy(false);
+    }
+  }, [isTauriRuntime]);
+
+  const cancelVkConnect = useCallback(async () => {
+    if (!isTauriRuntime) {
+      return;
+    }
+    setVkAuthBusy(true);
+    setVkAuthError(null);
+    try {
+      await invoke("vk_web02_cancel_auth");
+      setVkAuthPhase("disconnected");
+    } catch (error) {
+      setVkAuthPhase("auth_error");
+      setVkAuthError(vkAuthErrorText(error));
+    } finally {
+      setVkAuthBusy(false);
+    }
+  }, [isTauriRuntime]);
+
+  const disconnectVk = useCallback(async () => {
+    if (!isTauriRuntime) {
+      return;
+    }
+    const confirmed = await requestConfirm({
+      title: "ОТКЛЮЧИТЬ VK",
+      message:
+        "Отключить VK? Локальная музыка, SoundCloud и плейлисты KAY не изменятся. Сохранённые VK-треки останутся в библиотеке KAY.",
+      confirmLabel: "ОТКЛЮЧИТЬ",
+      danger: true,
+    });
+    if (!confirmed) {
+      return;
+    }
+    setVkAuthBusy(true);
+    setVkAuthError(null);
+    try {
+      const result = await invoke<VkWebAuthDisconnectDto>(
+        "vk_web02_disconnect",
+      );
+      if (result.connected) {
+        setVkAuthPhase("auth_error");
+        setVkAuthError(
+          "VK не подтвердил отключение сессии. Попробуйте ещё раз.",
+        );
+      } else {
+        setVkAuthPhase("disconnected");
+        setVkAuthAccountName(null);
+      }
+    } catch (error) {
+      setVkAuthPhase("auth_error");
+      setVkAuthError(vkAuthErrorText(error));
+    } finally {
+      setVkAuthBusy(false);
+    }
+  }, [isTauriRuntime, requestConfirm]);
+
+  useEffect(() => {
+    void refreshVkAuthStatus();
+  }, [refreshVkAuthStatus]);
+
+  // The existing vk_web02 window is isolated and has no event bridge. Poll
+  // its completion command until the user finishes VK login or closes it.
+  useEffect(() => {
+    if (!isTauriRuntime || vkAuthPhase !== "awaiting_auth") {
+      return;
+    }
+    let disposed = false;
+    let timer: number | null = null;
+    const poll = async () => {
+      if (disposed) {
+        return;
+      }
+      try {
+        const result = await invoke<VkWebAuthCompleteDto>(
+          "vk_web02_complete_auth",
+        );
+        if (disposed) {
+          return;
+        }
+        if (result.ok) {
+          setVkAuthPhase("connected");
+          setVkAuthAccountName(result.accountName ?? null);
+          setVkAuthError(null);
+          setVkAuthBusy(false);
+          pushToastRef.current("VK подключён");
+          return;
+        }
+        const status = await invoke<VkWebAuthStatusDto>("vk_web02_status");
+        if (disposed) {
+          return;
+        }
+        if (!status.windowOpen) {
+          setVkAuthPhase("disconnected");
+          setVkAuthBusy(false);
+          return;
+        }
+        timer = window.setTimeout(() => {
+          void poll();
+        }, 1000);
+      } catch (error) {
+        if (disposed) {
+          return;
+        }
+        try {
+          const status = await invoke<VkWebAuthStatusDto>("vk_web02_status");
+          if (!disposed && !status.windowOpen) {
+            setVkAuthPhase("disconnected");
+            setVkAuthBusy(false);
+            return;
+          }
+        } catch {
+          // Fall through to the visible auth error.
+        }
+        setVkAuthPhase("auth_error");
+        setVkAuthError(vkAuthErrorText(error));
+        setVkAuthBusy(false);
+      }
+    };
+    timer = window.setTimeout(() => {
+      void poll();
+    }, 900);
+    return () => {
+      disposed = true;
+      if (timer !== null) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, [isTauriRuntime, vkAuthPhase]);
 
   // ---------- SoundCloud source (session, not persisted in library.json) ----------
 
@@ -2873,6 +3163,7 @@ function App() {
   useEffect(() => {
     if (
       !isTauriRuntime ||
+      vkAuthPhase !== "connected" ||
       !vkPlaylistsLoaded ||
       activePanel !== "playlists" ||
       vkPlaylistsAutoSyncRef.current
@@ -2890,6 +3181,7 @@ function App() {
     isTauriRuntime,
     loadVkPlaylists,
     syncVkPlaylists,
+    vkAuthPhase,
     vkPlaylistsLoaded,
   ]);
 
@@ -2898,6 +3190,7 @@ function App() {
   useEffect(() => {
     if (
       !isTauriRuntime ||
+      vkAuthPhase !== "connected" ||
       !vkLibraryLoaded ||
       !vkLibraryDoc ||
       vkLibraryImporting ||
@@ -2911,6 +3204,7 @@ function App() {
     void enrichVkLibrary();
   }, [
     isTauriRuntime,
+    vkAuthPhase,
     vkLibraryLoaded,
     vkLibraryDoc,
     vkLibraryImporting,
@@ -4158,8 +4452,6 @@ function App() {
             }
           },
           onLine: (index) => {
-            if (demoLyricIndexRef.current === index) return;
-            demoLyricIndexRef.current = index;
             setDemoLyricIndex(index);
           },
         });
@@ -4183,6 +4475,13 @@ function App() {
 
           invalidFrameRef.current = false;
           lastFrameAtRef.current = performance.now();
+          // KAY KINETIC-04 diag: frame ordering vs audio-status events.
+          kineticDiag.emit("audio-frame", {
+            src: frame.source,
+            sequence: frame.sequence,
+            timestampMs: frame.timestampMs,
+            loadId: frame.loadId,
+          });
           visualizerRef.current?.pushAudio(frame);
 
           const kineticCtrl = kineticControllerRef.current;
@@ -4227,10 +4526,7 @@ function App() {
 
           if (frame.source === "DEMO") {
             const lyricIndex = Math.floor(frame.sequence / 90) % LYRICS.length;
-            if (demoLyricIndexRef.current !== lyricIndex) {
-              demoLyricIndexRef.current = lyricIndex;
-              setDemoLyricIndex(lyricIndex);
-            }
+            setDemoLyricIndex(lyricIndex);
           } else {
             applyLiveLyricsPosition(frame.timestampMs, false);
           }
@@ -4241,6 +4537,18 @@ function App() {
           if (!isAudioStatus(status)) {
             return;
           }
+          // KAY KINETIC-04 diag: every status passing validation (both source
+          // branches; a DEMO status always carries the hard-coded positionMs=0).
+          kineticDiag.emit("audio-status", {
+            src: status.source,
+            running: status.running,
+            positionMs: status.positionMs ?? null,
+            durationMs: status.durationMs ?? null,
+            loadId: status.loadId ?? null,
+            playbackSequence: status.playbackSequence ?? null,
+            ended: status.ended,
+            error: status.error ?? null,
+          });
           if (status.source === "LIVE") {
             // One correlated path: stale/previous-load LIVE statuses are
             // rejected here before UI, queue, duration or KINETIC change.
@@ -4868,15 +5176,15 @@ function App() {
     applyMode,
   ]);
 
-  // System Integration (MPRIS): control commands arrive from the MPRIS
-  // D-Bus service and use the existing Player/Queue handlers.
+  // System Integration (MPRIS on Linux, SMTC on Windows): control commands
+  // arrive from the OS media service and use the existing Player/Queue handlers.
   useEffect(() => {
     if (!isTauriRuntime) {
       return;
     }
     let disposed = false;
     let unlisten: UnlistenFn | undefined;
-    void listen<MprisCommand>("mpris-command", (event) => {
+    void listen<MprisCommand>("system-media-command", (event) => {
       const payload = event.payload;
       if (!payload || typeof payload.action !== "string") {
         return;
@@ -4948,7 +5256,7 @@ function App() {
       })
       .catch((error) => {
         setIpcError(
-          `MPRIS control is unavailable: ${
+          `System media controls are unavailable: ${
             error instanceof Error ? error.message : String(error)
           }`,
         );
@@ -4959,8 +5267,8 @@ function App() {
     };
   }, [isTauriRuntime]);
 
-  // Publish the current track metadata to the MPRIS service. Only changed
-  // values are emitted by Rust; no position timer is involved.
+  // Publish the current track metadata to the OS media service (MPRIS/SMTC).
+  // Metadata is sent on snapshot changes; positions come from Player Core.
   useEffect(() => {
     if (!isTauriRuntime) {
       return;
@@ -4977,7 +5285,7 @@ function App() {
       queueItem: currentQueueItem?.track ?? null,
       queueState: queueUiState,
     });
-    void invoke("mpris_update_metadata", { update }).catch(() => undefined);
+    void invoke("system_media_update_metadata", { update }).catch(() => undefined);
   }, [
     isTauriRuntime,
     activeSource,
@@ -5043,15 +5351,13 @@ function App() {
         source: activeSource,
         state: lyricsState,
         timeline: lyricsTimeline,
-        activeIndex: liveLyricIndex,
+        activeIndex: -1,
         demoLines: LYRICS,
-        demoActiveIndex: demoLyricIndex,
+        demoActiveIndex: 0,
         trackLabel: trackName,
       }),
     [
       activeSource,
-      demoLyricIndex,
-      liveLyricIndex,
       lyricsState,
       lyricsTimeline,
       trackName,
@@ -5246,7 +5552,7 @@ function App() {
 
   const handleSelectScene = useCallback((scene: ShotId | null) => {
     setCreative((previous) => ({ ...previous, scenePin: scene }));
-    setActiveKineticScene(scene);
+    setKineticScene(scene);
   }, []);
 
   const handleNextScene = useCallback(() => {
@@ -5254,17 +5560,17 @@ function App() {
     if (controller) {
       const next = controller.cycleScene(1);
       activeKineticSceneRef.current = next;
-      setActiveKineticScene(next);
+      setKineticScene(next);
       setCreative((previous) => ({ ...previous, scenePin: next }));
       return;
     }
     setCreative((previous) => {
-      const current = previous.scenePin ?? activeKineticScene;
+      const current = previous.scenePin ?? getKineticScene();
       const index = current ? SHOT_IDS.indexOf(current) : -1;
       const next = SHOT_IDS[(index + 1 + SHOT_IDS.length) % SHOT_IDS.length];
       return { ...previous, scenePin: next };
     });
-  }, [activeKineticScene]);
+  }, []);
 
   const handleToggleWorkspace = useCallback(() => {
     setCreative((previous) => ({
@@ -5272,9 +5578,6 @@ function App() {
       workspaceCollapsed: !previous.workspaceCollapsed,
     }));
   }, []);
-
-  const effectiveActiveScene: ShotId | null =
-    creative.scenePin ?? activeKineticScene;
 
   const toggleQueue = useCallback(() => {
     setQueueOpen((open) => !open);
@@ -5699,23 +6002,29 @@ function App() {
                 </div>
               )}
             </div>
-            <LyricsStage
-              key={`${activeSource}:${trackName ?? ""}`}
-              view={lyricsView}
-              onSeekLine={
-                canSeekLyrics ? handleSeekLyricLine : undefined
-              }
-            />
+            {activeSource === "DEMO" ? (
+              <DemoLyricsStage
+                key={`${activeSource}:${trackName ?? ""}`}
+                view={lyricsView}
+              />
+            ) : (
+              <LiveLyricsStage
+                key={`${activeSource}:${trackName ?? ""}`}
+                view={lyricsView}
+                onSeekLine={
+                  canSeekLyrics ? handleSeekLyricLine : undefined
+                }
+              />
+            )}
             <p className="lyrics-foot">{lyricsView.footer}</p>
           </section>
         )}
 
         {mode === "kinetic" && (
           <section className="mode-layer kinetic-layer" aria-label="Kinetic mode">
-            <CreativeWorkspace
+            <KineticWorkspaceStage
               settings={creative}
               theme={appearance.theme}
-              activeScene={effectiveActiveScene}
               systemReducedMotion={systemReducedMotion}
               albumPalette={creativeAlbumPalette}
               onChange={handleCreativeChange}
@@ -6428,6 +6737,7 @@ function App() {
           />
           <GlobalSearchPanel
             vkLibraryDocument={vkLibraryDoc}
+            vkConnected={vkAuthPhase === "connected"}
             pendingVkActions={vkActionPending}
             vkCollectionError={vkCollectionError}
             soundcloudStatus={soundcloudProviderStatus}
@@ -6903,6 +7213,13 @@ function App() {
                 onVkCancel={() => void cancelVkImport()}
                 vkPlaylistsSyncing={vkPlaylistsSyncing}
                 vkPlaylistsError={vkPlaylistsError}
+                vkAuthPhase={vkAuthPhase}
+                vkAuthAccountName={vkAuthAccountName}
+                vkAuthError={vkAuthError}
+                vkAuthBusy={vkAuthBusy}
+                onVkConnect={() => void connectVk()}
+                onVkCancelConnect={() => void cancelVkConnect()}
+                onVkDisconnect={() => void disconnectVk()}
                 onVkPlaylistsSync={() => void syncVkPlaylists()}
                 onVkPlaylistsCreate={() =>
                   setVkPlaylistModal({ mode: "create" })

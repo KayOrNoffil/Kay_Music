@@ -11,21 +11,22 @@ Library → VK Музыка; полноценный Provider Layer/Unified Model
 
 ## 1. Сессия и секреты
 
-- Источник сессии — **существующие записи VK-WEB-02 Connect Flow в Linux Secret Service**:
-  `secret-tool` атрибуты `service=kay-music provider=vk item=p|remixsid`.
+- Источник сессии — **существующие записи VK-WEB-02 Connect Flow в общем OS credential store**:
+  namespace `service=kay-music provider=vk item=p|remixsid`. На Linux это Secret Service
+  (`secret-tool`), на Windows — Windows Credential Manager (Current User).
   Второй процесс логина и второй набор ключей не создаётся.
-- `session` читает cookies через системный `secret-tool` (Linux Secret Service / GNOME Keyring /
-  совместимый keyring). **Plaintext-fallback отсутствует**, значения cookies нигде не логируются;
+- `session` читает cookies через общий credential store (`credential_store.rs`).
+  **Plaintext-fallback отсутствует**, значения cookies нигде не логируются;
   `Debug` для `SessionCookies`/`WebToken` печатает `[redacted]`.
 - `web_token` запрашивается `POST https://login.vk.ru/?act=web_token` (`version=1`
   `app_id=6287487`) из Rust; токен живёт ~900 секунд, кэшируется в памяти и обновляется заранее
   (порог 60 секунд до `expires`).
 - При ошибке авторизации VK API (код 5 / `SessionExpired`) провайдер один раз запрашивает
   принудительное обновление `web_token` и повторяет запрос; бесконечных повторов нет.
-- Оценка `keyring` crate: актуальная версия 4.2.0 требует отдельных store-крейтов/фич и создала бы
-  второй независимый путь хранения рядом с уже проверенным Secret Service-механизмом VK-WEB-02,
-  поэтому на этом этапе зависимость не добавлялась. При переходе на полноценный keyring-крейт
-  нужно мигрировать обе интеграции одновременно.
+- Хранение вынесено в общий `CredentialStore`: Windows использует `keyring` crate с
+  нативным Windows-бэкендом, Linux сохраняет существующий Secret Service через
+  `secret-tool`. Автоматической миграции записей между платформами нет: Windows
+  начинает с пустого хранилища, а Linux-записи не изменяются.
 
 ---
 

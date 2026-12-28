@@ -57,17 +57,27 @@ test("App stale-result guard uses path and source checks", () => {
 test("LIVE lyrics are rendered through the presentation selector", () => {
   assert.match(
     appSource,
-    /import \{ selectLyricsView \} from "\.\/lyrics\/lyrics-presentation";/,
+    /import \{ selectLyricsView, type LyricsView \} from "\.\/lyrics\/lyrics-presentation";/,
   );
   assert.match(appSource, /<LyricsStage/);
   assert.match(appSource, /source: activeSource,/);
   assert.match(appSource, /timeline: lyricsTimeline,/);
-  assert.match(appSource, /activeIndex: liveLyricIndex,/);
+  assert.match(appSource, /activeIndex: -1,/);
   assert.match(appSource, /demoLines: LYRICS,/);
-  assert.match(appSource, /demoActiveIndex: demoLyricIndex,/);
+  assert.match(appSource, /demoActiveIndex: 0,/);
+  assert.match(appSource, /<DemoLyricsStage/);
+  assert.match(appSource, /useDemoLyricIndex\(\)/);
+  assert.match(appSource, /<LiveLyricsStage/);
+  assert.match(appSource, /useLiveLyricIndex\(\)/);
   assert.match(appSource, /trackLabel: trackName,/);
   assert.match(appSource, /\{lyricsView\.kicker\}/);
   assert.match(appSource, /\{lyricsView\.footer\}/);
+});
+
+test("KINETIC-06 keeps DEMO line changes out of root App state", () => {
+  assert.equal(appSource.includes("const [demoLyricIndex, setDemoLyricIndex]"), false);
+  assert.equal(appSource.includes("const demoLyricIndexRef"), false);
+  assert.match(appSource, /subscribeDemoLyricIndex\(syncKineticTrack\)/);
 });
 
 test("DEMO rotation and LIVE frame sync stay isolated", () => {
@@ -91,7 +101,9 @@ test("LIVE lyric state updates only when the active index changes", () => {
   );
   assert.match(appSource, /applyLiveLyricsPosition\(frame\.timestampMs, false\)/);
   assert.match(appSource, /applyLiveLyricsPosition\(status\.positionMs, true\)/);
-  assert.match(appSource, /activeIndex: liveLyricIndex,/);
+  assert.equal(appSource.includes("const [liveLyricIndex, setLiveLyricIndex]"), false);
+  assert.match(appSource, /getLiveLyricIndex\(\)/);
+  assert.match(appSource, /subscribeLiveLyricIndex\(syncKineticTrack\)/);
 });
 
 test("lookup failures distinguish offline from generic errors", () => {

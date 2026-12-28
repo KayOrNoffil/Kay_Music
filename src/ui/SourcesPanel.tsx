@@ -7,6 +7,10 @@ import { VkLibraryPanel } from "./VkLibraryPanel";
 import { SoundcloudLibraryPanel } from "./SoundcloudLibraryPanel";
 import type { VkImportProgressDto, VkLibraryDocumentDto } from "../player/vk-library";
 import {
+  vkAuthStateLabel,
+  type VkAuthPhase,
+} from "../player/vk-auth";
+import {
   soundcloudAuthAccountName,
   soundcloudAuthStateLabel,
   type SoundCloudAuthStatusDto,
@@ -26,6 +30,13 @@ export interface SourcesPanelProps {
   onVkCancel: () => void;
   vkPlaylistsSyncing: boolean;
   vkPlaylistsError: string | null;
+  vkAuthPhase: VkAuthPhase;
+  vkAuthAccountName: string | null;
+  vkAuthError: string | null;
+  vkAuthBusy: boolean;
+  onVkConnect: () => void;
+  onVkCancelConnect: () => void;
+  onVkDisconnect: () => void;
   onVkPlaylistsSync: () => void;
   onVkPlaylistsCreate: () => void;
   soundcloudAuth: SoundCloudAuthStatusDto | null;
@@ -45,6 +56,7 @@ export interface SourcesPanelProps {
 }
 
 export function SourcesPanel(props: SourcesPanelProps) {
+  const vkConnected = props.vkAuthPhase === "connected";
   const connected = Boolean(props.soundcloudAuth?.connected);
   const accountName = soundcloudAuthAccountName(props.soundcloudAuth);
   const authLabel = props.soundcloudAuth
@@ -59,9 +71,53 @@ export function SourcesPanel(props: SourcesPanelProps) {
             VK Музыка
           </h3>
           <p className="settings-group-copy">
-            Импорт и синхронизация личной библиотеки VK. Треки попадают в общую
-            библиотеку KAY и остаются доступными в разделе «Библиотека».
+            Подключение аккаунта VK и импорт личной библиотеки. Треки попадают в
+            общую библиотеку KAY и остаются доступными в разделе «Библиотека».
           </p>
+        </div>
+        <div className="sources-status">
+          <span className="sources-status-label">СОСТОЯНИЕ</span>
+          <span className="sources-status-value">
+            {vkAuthStateLabel(props.vkAuthPhase, props.vkAuthAccountName)}
+          </span>
+        </div>
+        {props.vkAuthError && (
+          <div className="library-notice error" role="alert">
+            <span>{props.vkAuthError}</span>
+          </div>
+        )}
+        <div className="sources-actions">
+          {props.vkAuthPhase === "awaiting_auth" ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={props.vkAuthBusy}
+              onClick={props.onVkCancelConnect}
+            >
+              ОТМЕНА ПОДКЛЮЧЕНИЯ
+            </Button>
+          ) : props.vkAuthPhase === "connecting" ? (
+            <Button variant="ghost" size="sm" disabled>
+              {props.vkAuthBusy ? "ПОДКЛЮЧЕНИЕ…" : "ПРОВЕРЯЕМ СЕССИЮ…"}
+            </Button>
+          ) : vkConnected ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={props.vkAuthBusy}
+              onClick={props.onVkDisconnect}
+            >
+              ОТКЛЮЧИТЬ VK
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              disabled={props.vkAuthBusy}
+              onClick={props.onVkConnect}
+            >
+              ПОДКЛЮЧИТЬ VK
+            </Button>
+          )}
         </div>
         <VkLibraryPanel
           document={props.vkDocument}
@@ -71,6 +127,7 @@ export function SourcesPanel(props: SourcesPanelProps) {
           enrichError={props.vkEnrichError}
           progress={props.vkProgress}
           error={props.vkError}
+          connected={vkConnected}
           onImport={props.onVkImport}
           onCancel={props.onVkCancel}
         />
@@ -78,7 +135,7 @@ export function SourcesPanel(props: SourcesPanelProps) {
           <Button
             variant="secondary"
             size="sm"
-            disabled={props.vkPlaylistsSyncing}
+            disabled={props.vkPlaylistsSyncing || !vkConnected}
             onClick={props.onVkPlaylistsSync}
           >
             {props.vkPlaylistsSyncing ? "СИНХРОНИЗАЦИЯ…" : "ОБНОВИТЬ ПЛЕЙЛИСТЫ VK"}
@@ -86,6 +143,7 @@ export function SourcesPanel(props: SourcesPanelProps) {
           <Button
             variant="ghost"
             size="sm"
+            disabled={!vkConnected}
             onClick={props.onVkPlaylistsCreate}
           >
             СОЗДАТЬ ПЛЕЙЛИСТ VK

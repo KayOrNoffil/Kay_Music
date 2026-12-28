@@ -10,6 +10,8 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::thread;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -153,9 +155,17 @@ pub const LIBRARY_SCHEMA_VERSION: u32 = 1;
 const FILE_NAME: &str = "library.json";
 const TEMP_NAME: &str = "library.json.tmp";
 
+/// A failed save reports where it failed. The stage never contains a path or
+/// user data, so it is safe to show in the UI and to write to a diagnostic
+/// log. `os_code` is the original OS error number (for example Windows error
+/// 5 or 32) and is kept separately from the localized OS message.
 #[derive(Debug)]
 pub enum LibraryStoreError {
-    Io(String),
+    Io {
+        stage: &'static str,
+        os_code: Option<i32>,
+        message: String,
+    },
     Corrupted { path: String, error: String },
     UnsupportedSchema { path: String, version: u32 },
 }
@@ -163,12 +173,75 @@ pub enum LibraryStoreError {
 impl std::fmt::Display for LibraryStoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            LibraryStoreError::Io(error) => write!(f, "library io error: {error}"),
+            LibraryStoreError::Io {
+                stage,
+                os_code,
+                message,
+            } => {
+                write!(f, "library io error at {stage}")?;
+                if let Some(code) = os_code {
+                    write!(f, " (os error {code})")?;
+                }
+                write!(f, ": {message}")
+            }
             LibraryStoreError::Corrupted { path, error } => {
                 write!(f, "corrupted library file {path}: {error}")
             }
             LibraryStoreError::UnsupportedSchema { path, version } => {
                 write!(f, "unsupported library schema version {version} in {path}")
+            }
+        }
+    }
+}
+
+const STAGE_LOAD_READ: &str = "load.read";
+const STAGE_SAVE_DIRECTORY: &str = "save.create_directory";
+const STAGE_SAVE_SERIALIZE: &str = "save.serialize";
+const STAGE_SAVE_CREATE_TEMP: &str = "save.create_temp";
+const STAGE_SAVE_WRITE_TEMP: &str = "save.write_temp";
+const STAGE_SAVE_SYNC_TEMP: &str = "save.sync_temp";
+const STAGE_SAVE_REPLACE: &str = "save.replace";
+
+/// A small, fixed number of attempts. Never wait indefinitely on a file lock.
+const SAVE_REPLACE_ATTEMPTS: u32 = 3;
+const SAVE_REPLACE_BACKOFF_MS: u64 = 20;
+
+fn io_failure(stage: &'static str, error: std::io::Error) -> LibraryStoreError {
+    LibraryStoreError::Io {
+        stage,
+        os_code: error.raw_os_error(),
+        message: error.to_string(),
+    }
+}
+
+/// A bounded replace retry handles only errors that can be caused by another
+/// process holding the destination for a moment. Windows access-denied (5) at
+/// the replace step is included because scanners and open viewers can cause
+/// it transiently; it is still reported unchanged after the bounded attempts.
+/// Other errors are returned immediately.
+fn is_temporary_replace_lock(error: &std::io::Error) -> bool {
+    match error.raw_os_error() {
+        Some(5) | Some(32) | Some(33) if cfg!(target_os = "windows") => true,
+        Some(16) if cfg!(target_family = "unix") => true,
+        _ => false,
+    }
+}
+
+/// Run the replace step with a strict bound. The original error from the last
+/// attempt is returned unchanged.
+fn replace_with_retry(mut replace: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+    let mut attempt = 0;
+    loop {
+        match replace() {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                attempt += 1;
+                if attempt >= SAVE_REPLACE_ATTEMPTS || !is_temporary_replace_lock(&error) {
+                    return Err(error);
+                }
+                thread::sleep(Duration::from_millis(
+                    SAVE_REPLACE_BACKOFF_MS * u64::from(attempt),
+                ));
             }
         }
     }
@@ -225,7 +298,7 @@ pub fn load(app_data_dir: &Path) -> Result<LibraryDocument, LibraryStoreError> {
                 tracks: Vec::new(),
             });
         }
-        Err(error) => return Err(LibraryStoreError::Io(error.to_string())),
+        Err(error) => return Err(io_failure(STAGE_LOAD_READ, error)),
     };
     let document = serde_json::from_slice::<LibraryDocument>(&raw).map_err(|error| {
         LibraryStoreError::Corrupted {
@@ -242,29 +315,44 @@ pub fn load(app_data_dir: &Path) -> Result<LibraryDocument, LibraryStoreError> {
     Ok(document)
 }
 
-/// Save the library atomically. On write failure the previous document is
-/// still intact because only the temp file receives partial data.
+fn write_payload(file: &mut impl Write, payload: &[u8]) -> std::io::Result<()> {
+    file.write_all(payload)
+}
+
+/// Save the library atomically. On any failure before a successful replace,
+/// the previous document is still intact because only the temp file receives
+/// partial data. The destination is never deleted first and the temp file is
+/// removed on failure without hiding the original error.
 pub fn save(app_data_dir: &Path, document: &LibraryDocument) -> Result<(), LibraryStoreError> {
-    if let Err(error) = fs::create_dir_all(app_data_dir) {
-        return Err(LibraryStoreError::Io(error.to_string()));
-    }
-    let payload = serde_json::to_vec_pretty(document)
-        .map_err(|error| LibraryStoreError::Io(error.to_string()))?;
+    fs::create_dir_all(app_data_dir)
+        .map_err(|error| io_failure(STAGE_SAVE_DIRECTORY, error))?;
+    let payload = serde_json::to_vec_pretty(document).map_err(|error| {
+        LibraryStoreError::Io {
+            stage: STAGE_SAVE_SERIALIZE,
+            os_code: None,
+            message: error.to_string(),
+        }
+    })?;
     let temp = app_data_dir.join(TEMP_NAME);
     let target = library_file_path(app_data_dir);
-    let write_result = (|| -> std::io::Result<()> {
-        let mut file = fs::File::create(&temp)?;
-        file.write_all(&payload)?;
-        file.sync_all()?;
+    let write_result = (|| -> Result<(), LibraryStoreError> {
+        let mut file = fs::File::create(&temp)
+            .map_err(|error| io_failure(STAGE_SAVE_CREATE_TEMP, error))?;
+        write_payload(&mut file, &payload)
+            .map_err(|error| io_failure(STAGE_SAVE_WRITE_TEMP, error))?;
+        file.sync_all()
+            .map_err(|error| io_failure(STAGE_SAVE_SYNC_TEMP, error))?;
         drop(file);
-        fs::rename(&temp, &target)?;
+        replace_with_retry(|| fs::rename(&temp, &target))
+            .map_err(|error| io_failure(STAGE_SAVE_REPLACE, error))?;
         Ok(())
     })();
-    // Never leave a half-written temp file behind.
+    // Never leave a half-written temp file behind. A cleanup failure must not
+    // replace the real reason the save failed.
     if write_result.is_err() {
         let _ = fs::remove_file(&temp);
     }
-    write_result.map_err(|error| LibraryStoreError::Io(error.to_string()))
+    write_result
 }
 
 /// Convert a scan result into library updates: new files, refreshed entries
@@ -594,10 +682,224 @@ mod tests {
         // Make the target unreplaceable: a directory at the temp path breaks
         // File::create, simulating an io failure mid-save.
         fs::create_dir_all(dir.join(TEMP_NAME)).expect("block temp");
-        let error = save(&dir, &document);
-        assert!(error.is_err());
+        let error = save(&dir, &document).unwrap_err();
+        assert!(matches!(
+            error,
+            LibraryStoreError::Io {
+                stage: STAGE_SAVE_CREATE_TEMP,
+                ..
+            }
+        ));
         let loaded = load(&dir).expect("previous data intact");
         assert_eq!(loaded.tracks.len(), 1);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn write_failure_reports_write_stage() {
+        struct FailingWriter;
+        impl Write for FailingWriter {
+            fn write(&mut self, _buffer: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::from_raw_os_error(28))
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let error = write_payload(&mut FailingWriter, b"payload").unwrap_err();
+        let library_error = io_failure(STAGE_SAVE_WRITE_TEMP, error);
+        match library_error {
+            LibraryStoreError::Io {
+                stage, os_code, ..
+            } => {
+                assert_eq!(stage, STAGE_SAVE_WRITE_TEMP);
+                assert_eq!(os_code, Some(28));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn resave_replaces_document_and_cleans_temp() {
+        let dir = temp_dir("kay-lib-resave");
+        let first = LibraryDocument {
+            schema_version: LIBRARY_SCHEMA_VERSION,
+            folders: Vec::new(),
+            tracks: vec![sample_track("/music/one.mp3")],
+        };
+        let mut second = first.clone();
+        second.tracks.push(sample_track("/music/two.mp3"));
+        save(&dir, &first).expect("first save");
+        save(&dir, &second).expect("resave");
+        assert_eq!(load(&dir).expect("load"), second);
+        assert!(!dir.join(TEMP_NAME).exists());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn replace_failure_reports_stage_and_cleans_temp() {
+        let dir = temp_dir("kay-lib-replace-fail");
+        fs::create_dir_all(dir.join(FILE_NAME)).expect("block target");
+        let document = LibraryDocument {
+            schema_version: LIBRARY_SCHEMA_VERSION,
+            folders: Vec::new(),
+            tracks: vec![sample_track("/music/one.mp3")],
+        };
+        let error = save(&dir, &document).unwrap_err();
+        match error {
+            LibraryStoreError::Io {
+                stage, os_code, ..
+            } => {
+                assert_eq!(stage, STAGE_SAVE_REPLACE);
+                assert!(os_code.is_some());
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+        assert!(!dir.join(TEMP_NAME).exists());
+        assert!(dir.join(FILE_NAME).is_dir());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn retry_is_bounded_for_known_lock_errors() {
+        let code = if cfg!(target_os = "windows") {
+            32
+        } else if cfg!(target_family = "unix") {
+            16
+        } else {
+            return;
+        };
+        let mut calls = 0;
+        let error = replace_with_retry(|| {
+            calls += 1;
+            Err(std::io::Error::from_raw_os_error(code))
+        })
+        .unwrap_err();
+        assert_eq!(calls, SAVE_REPLACE_ATTEMPTS);
+        assert_eq!(error.raw_os_error(), Some(code));
+    }
+
+    #[test]
+    fn retry_succeeds_after_a_transient_lock() {
+        let code = if cfg!(target_os = "windows") {
+            32
+        } else if cfg!(target_family = "unix") {
+            16
+        } else {
+            return;
+        };
+        let mut calls = 0;
+        replace_with_retry(|| {
+            calls += 1;
+            if calls < 2 {
+                Err(std::io::Error::from_raw_os_error(code))
+            } else {
+                Ok(())
+            }
+        })
+        .expect("second attempt should succeed");
+        assert_eq!(calls, 2);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn retry_is_bounded_for_windows_access_denied() {
+        let mut calls = 0;
+        let error = replace_with_retry(|| {
+            calls += 1;
+            Err(std::io::Error::from_raw_os_error(5))
+        })
+        .unwrap_err();
+        assert_eq!(calls, SAVE_REPLACE_ATTEMPTS);
+        assert_eq!(error.raw_os_error(), Some(5));
+    }
+
+    #[test]
+    fn retry_does_not_repeat_unsuitable_errors() {
+        let mut calls = 0;
+        let error = replace_with_retry(|| {
+            calls += 1;
+            Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "missing parent",
+            ))
+        })
+        .unwrap_err();
+        assert_eq!(calls, 1);
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn save_error_display_names_stage_and_os_code() {
+        let error = LibraryStoreError::Io {
+            stage: STAGE_SAVE_REPLACE,
+            os_code: Some(5),
+            message: "access denied".to_string(),
+        };
+        let text = error.to_string();
+        assert!(text.contains(STAGE_SAVE_REPLACE));
+        assert!(text.contains("os error 5"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn locked_destination_keeps_previous_document() {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::Storage::FileSystem::{
+            CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_READ, FILE_SHARE_READ,
+            FILE_SHARE_WRITE, OPEN_EXISTING,
+        };
+
+        let dir = temp_dir("kay-lib-locked");
+        let first = LibraryDocument {
+            schema_version: LIBRARY_SCHEMA_VERSION,
+            folders: Vec::new(),
+            tracks: vec![sample_track("/music/one.mp3")],
+        };
+        let mut second = first.clone();
+        second.tracks.push(sample_track("/music/two.mp3"));
+        save(&dir, &first).expect("first save");
+
+        let target = dir.join(FILE_NAME);
+        let wide: Vec<u16> = target
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let handle = unsafe {
+            CreateFileW(
+                PCWSTR(wide.as_ptr()),
+                FILE_GENERIC_READ.0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                None,
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                None,
+            )
+        }
+        .expect("open with share flags that exclude delete");
+        // The handle intentionally denies FILE_SHARE_DELETE, producing a real
+        // sharing violation for MoveFileExW. The retry must stay bounded and
+        // the original document must remain readable.
+        let error = save(&dir, &second).unwrap_err();
+        match error {
+            LibraryStoreError::Io {
+                stage, os_code, ..
+            } => {
+                assert_eq!(stage, STAGE_SAVE_REPLACE);
+                assert!(matches!(os_code, Some(5) | Some(32)));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+        assert!(!dir.join(TEMP_NAME).exists());
+        unsafe {
+            let _ = CloseHandle(handle);
+        }
+        assert_eq!(load(&dir).expect("previous data intact"), first);
         fs::remove_dir_all(&dir).ok();
     }
 

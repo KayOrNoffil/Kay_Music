@@ -4,14 +4,13 @@
 //! app credential storage, expiry checks and safe diagnostics. OAuth 2.1/PKCE
 //! network flow and refresh-token rotation are SC-02B/SC-02C deliverables.
 //!
-//! Secrets are stored in the Linux Secret Service via `secret-tool` in the
-//! dedicated `service=kay-music provider=soundcloud` namespace. Access token
-//! and refresh token use separate item names; no token is ever written to a
-//! plaintext file, frontend, log or `Debug` output.
+//! Secrets are stored in the OS credential store (Windows Credential Manager
+//! or Linux Secret Service) in the dedicated `service=kay-music
+//! provider=soundcloud` namespace. Access token and refresh token use separate
+//! item names; no token is ever written to a plaintext file, frontend, log or
+//! `Debug` output.
 
 use std::fmt;
-use std::io::Write;
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -19,15 +18,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
+use crate::credential_store::CredentialStore;
 use crate::soundcloud::error::SoundCloudError;
 use crate::soundcloud::oauth::OAuthTokens;
 
-/// Secret Service namespace reserved for SoundCloud.
+/// OS credential-store namespace reserved for SoundCloud.
 pub const SOUNDCLOUD_KEYRING_SERVICE: &str = "kay-music";
 pub const SOUNDCLOUD_KEYRING_PROVIDER: &str = "soundcloud";
 
-/// Separate Secret Service item names. Access and refresh tokens are never
-/// combined into one blob; metadata contains no secrets.
+/// Separate OS credential-store item names. Access and refresh tokens are
+/// never combined into one blob; metadata contains no secrets.
 pub const KEYRING_ITEM_ACCESS_TOKEN: &str = "access_token";
 pub const KEYRING_ITEM_REFRESH_TOKEN: &str = "refresh_token";
 pub const KEYRING_ITEM_SESSION_META: &str = "session_meta";
@@ -198,7 +198,7 @@ impl SoundCloudSessionStatus {
 }
 
 /// SoundCloud application credentials (own registered SoundCloud app).
-/// `client_secret` is stored separately in Secret Service or supplied through
+/// `client_secret` is stored separately in the OS credential store or supplied through
 /// local environment variables; it is never serialized or logged.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SoundCloudAppCredentials {
@@ -392,7 +392,8 @@ pub trait SoundCloudSessionStore: Send + Sync {
     fn clear_app_credentials(&self) -> Result<(), SoundCloudError>;
 }
 
-/// Production Secret Service store backed by the system `secret-tool` binary.
+/// Production credential store. On Windows this is the native Credential
+/// Manager; on Linux it remains the Secret Service `secret-tool` backend.
 /// Tokens are stored in separate items; secrets never appear in command-line
 /// arguments (values are written over stdin).
 #[derive(Clone)]
@@ -424,6 +425,7 @@ impl SecretServiceSoundCloudStore {
         }
     }
 
+    #[cfg(test)]
     fn attrs(&self, item: &str) -> Vec<String> {
         vec![
             "service".to_string(),
@@ -435,65 +437,26 @@ impl SecretServiceSoundCloudStore {
         ]
     }
 
+    fn credential_store(&self) -> CredentialStore {
+        CredentialStore::new(self.service.clone(), self.provider.clone(), KEYRING_LABEL)
+    }
+
     fn lookup(&self, item: &str) -> Result<Option<String>, SoundCloudError> {
-        let output = Command::new("secret-tool")
-            .arg("lookup")
-            .args(self.attrs(item))
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .output()
-            .map_err(|_| SoundCloudError::KeyringUnavailable)?;
-        if output.status.success() {
-            let value = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            if value.is_empty() {
-                Ok(None)
-            } else {
-                Ok(Some(value))
-            }
-        } else if output.status.code() == Some(1) {
-            Ok(None)
-        } else {
-            Err(SoundCloudError::KeyringLookupFailed)
-        }
+        self.credential_store()
+            .lookup(item)
+            .map_err(SoundCloudError::from)
     }
 
     fn store_secret(&self, item: &str, value: &str) -> Result<(), SoundCloudError> {
-        let mut child = Command::new("secret-tool")
-            .arg("store")
-            .arg(format!("--label={KEYRING_LABEL}"))
-            .args(self.attrs(item))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| SoundCloudError::KeyringUnavailable)?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin
-                .write_all(value.as_bytes())
-                .map_err(|_| SoundCloudError::KeyringWriteFailed)?;
-        }
-        let status = child.wait().map_err(|_| SoundCloudError::KeyringWriteFailed)?;
-        if !status.success() {
-            return Err(SoundCloudError::KeyringWriteFailed);
-        }
-        Ok(())
+        self.credential_store()
+            .store(item, value)
+            .map_err(SoundCloudError::from)
     }
 
     fn clear_item(&self, item: &str) -> Result<(), SoundCloudError> {
-        let status = Command::new("secret-tool")
-            .arg("clear")
-            .args(self.attrs(item))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map_err(|_| SoundCloudError::KeyringUnavailable)?;
-        if status.success() || status.code() == Some(1) {
-            Ok(())
-        } else {
-            Err(SoundCloudError::KeyringClearFailed)
-        }
+        self.credential_store()
+            .clear(item)
+            .map_err(SoundCloudError::from)
     }
 
     fn restore_item(&self, item: &str, previous: Option<&str>) {

@@ -1,21 +1,23 @@
 //! Secure SoundCloud WebView session storage.
 //!
 //! Only the `oauth_token` cookie is extracted from an ephemeral Tauri WebView
-//! and persisted in the system Secret Service. No cookies are written to JSON,
-//! plain files, frontend state or logs. The web client id is fetched from
-//! SoundCloud's public page hydration at runtime and cached in memory only.
+//! and persisted in the OS credential store (Windows Credential Manager or
+//! Linux Secret Service). No cookies are written to JSON, plain files,
+//! frontend state or logs. The web client id is fetched from SoundCloud's
+//! public page hydration at runtime and cached in memory only.
 
-use std::io::Write;
-use std::process::{Command, Stdio};
 use std::sync::RwLock;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::credential_store::CredentialStore;
 use crate::soundcloud::error::SoundCloudError;
 use crate::soundcloud::models::SoundCloudUser;
+use crate::soundcloud::session::{SOUNDCLOUD_KEYRING_PROVIDER, SOUNDCLOUD_KEYRING_SERVICE};
 
 pub const KEYRING_ITEM_WEBVIEW_TOKEN: &str = "webview_oauth_token";
+const WEBVIEW_KEYRING_LABEL: &str = "KAY Music SoundCloud WebView session";
 const CLIENT_ID_TTL: Duration = Duration::from_secs(30 * 60);
 const SOUNDCLOUD_HOME: &str = "https://soundcloud.com/";
 
@@ -38,80 +40,28 @@ impl std::fmt::Debug for WebSession {
     }
 }
 
+fn credential_store() -> CredentialStore {
+    CredentialStore::new(
+        SOUNDCLOUD_KEYRING_SERVICE,
+        SOUNDCLOUD_KEYRING_PROVIDER,
+        WEBVIEW_KEYRING_LABEL,
+    )
+}
+
 fn lookup_secret(item: &str) -> Option<String> {
-    let output = Command::new("secret-tool")
-        .args([
-            "lookup",
-            "service",
-            "kay-music",
-            "provider",
-            "soundcloud",
-            "item",
-            item,
-        ])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let value = String::from_utf8(output.stdout).ok()?;
-    let trimmed = value.trim();
-    (!trimmed.is_empty()).then(|| trimmed.to_string())
+    credential_store().lookup(item).ok().flatten()
 }
 
 fn store_secret(item: &str, value: &str) -> Result<(), SoundCloudError> {
-    let mut child = Command::new("secret-tool")
-        .args([
-            "store",
-            "--label=KAY Music SoundCloud WebView session",
-            "service",
-            "kay-music",
-            "provider",
-            "soundcloud",
-            "item",
-            item,
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| SoundCloudError::KeyringUnavailable)?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(value.as_bytes())
-            .map_err(|_| SoundCloudError::KeyringWriteFailed)?;
-    }
-    let status = child
-        .wait()
-        .map_err(|_| SoundCloudError::KeyringWriteFailed)?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(SoundCloudError::KeyringWriteFailed)
-    }
+    credential_store()
+        .store(item, value)
+        .map_err(SoundCloudError::from)
 }
 
 fn clear_secret(item: &str) -> Result<(), SoundCloudError> {
-    let status = Command::new("secret-tool")
-        .args([
-            "clear",
-            "service",
-            "kay-music",
-            "provider",
-            "soundcloud",
-            "item",
-            item,
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map_err(|_| SoundCloudError::KeyringUnavailable)?;
-    if status.success() || status.code() == Some(1) {
-        Ok(())
-    } else {
-        Err(SoundCloudError::KeyringClearFailed)
-    }
+    credential_store()
+        .clear(item)
+        .map_err(SoundCloudError::from)
 }
 
 fn extract_api_client_id(html: &str) -> Result<String, SoundCloudError> {

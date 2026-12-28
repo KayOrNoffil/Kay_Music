@@ -87,6 +87,19 @@ pub enum SoundCloudError {
     MissingRefreshToken,
 }
 
+impl From<crate::credential_store::CredentialStoreError> for SoundCloudError {
+    fn from(error: crate::credential_store::CredentialStoreError) -> Self {
+        match error {
+            crate::credential_store::CredentialStoreError::Unavailable => Self::KeyringUnavailable,
+            crate::credential_store::CredentialStoreError::LookupFailed => {
+                Self::KeyringLookupFailed
+            }
+            crate::credential_store::CredentialStoreError::WriteFailed => Self::KeyringWriteFailed,
+            crate::credential_store::CredentialStoreError::ClearFailed => Self::KeyringClearFailed,
+        }
+    }
+}
+
 impl SoundCloudError {
     /// Maps a non-success HTTP status to a safe provider error. The response
     /// body and request URL are intentionally never included.

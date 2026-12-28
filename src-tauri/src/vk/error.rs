@@ -61,6 +61,19 @@ pub enum VkError {
     Internal,
 }
 
+impl From<crate::credential_store::CredentialStoreError> for VkError {
+    fn from(error: crate::credential_store::CredentialStoreError) -> Self {
+        match error {
+            crate::credential_store::CredentialStoreError::Unavailable => Self::KeyringUnavailable,
+            crate::credential_store::CredentialStoreError::LookupFailed => {
+                Self::KeyringLookupFailed
+            }
+            crate::credential_store::CredentialStoreError::WriteFailed => Self::KeyringWriteFailed,
+            crate::credential_store::CredentialStoreError::ClearFailed => Self::KeyringClearFailed,
+        }
+    }
+}
+
 impl VkError {
     /// Maps a VK API `error_code` to a safe provider error.
     pub fn from_vk_api_code(code: i32) -> Self {
