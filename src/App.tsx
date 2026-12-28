@@ -86,6 +86,9 @@ import {
   KineticController,
   type KineticViewSize,
 } from "./kinetic";
+import { adaptLyricsForKinetic } from "./kinetic/lyrics-adapter";
+import { KineticV2Controller } from "./kinetic-v2/kinetic-v2-controller";
+import { KineticV2Stage } from "./kinetic-v2/KineticV2Stage";
 import { SHOT_IDS, type ShotId } from "./kinetic/shot-types";
 import {
   getKineticScene,
@@ -273,6 +276,7 @@ import {
 } from "./ui/creative/CreativeWorkspace";
 import {
   applyCreativeToDocument,
+  resolveCreativeVisuals,
   sanitizeCreativeSettings,
   type CreativeSettings,
 } from "./ui/creative/creative-settings";
@@ -918,6 +922,10 @@ function App() {
   const [creative, setCreative] = useState<CreativeSettings>(
     () => initialCreativeRef.current!,
   );
+  const [kineticV2Generation, setKineticV2Generation] = useState(0);
+  const handleKineticV2Ready = useCallback(() => {
+    setKineticV2Generation((generation) => generation + 1);
+  }, []);
   const [mode, setMode] = useState<VisualMode>(() =>
     initialCreativeRef.current!.mode === "creative"
       ? "kinetic"
@@ -927,6 +935,11 @@ function App() {
   );
   const modeRef = useRef<VisualMode>(mode);
   modeRef.current = mode;
+  const kineticEngineRef = useRef<"v1" | "v2">("v1");
+  kineticEngineRef.current = creative.kineticEngine;
+  const isPlayingRef = useRef(false);
+  const playbackPositionRef = useRef(0);
+  const kineticV2ControllerRef = useRef<KineticV2Controller | null>(null);
   const [modeTransition, setModeTransition] = useState<
     "initial" | "quick" | "instant"
   >("initial");
@@ -1351,6 +1364,7 @@ function App() {
     typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   const isPlaying =
     activeSource === "DEMO" ? demoPlaying : livePhase === "playing";
+  isPlayingRef.current = isPlaying;
   const durationMs = liveStatus?.durationMs ?? 0;
   const canSeek =
     activeSource === "LIVE" &&
@@ -1452,6 +1466,7 @@ function App() {
       }
       if (typeof status.positionMs === "number" && Number.isFinite(status.positionMs)) {
         livePositionRef.current = status.positionMs;
+        playbackPositionRef.current = status.positionMs;
       }
       setLiveStatus((previous) => (liveStatusUiEqual(previous, status) ? previous : status));
       if (typeof status.durationMs === "number" && status.durationMs > 0) {
@@ -1596,7 +1611,9 @@ function App() {
     visualizer.setResizeCallback((nextSize) =>
       kineticControllerRef.current?.setViewSize(nextSize),
     );
-    visualizer.start();
+    if (kineticEngineRef.current === "v1") {
+      visualizer.start();
+    }
     const initialState = controller.getRenderState(measureText);
     visualizer.setKineticRenderState(initialState);
     const initialScene = initialState.motionPreset as ShotId | null;
@@ -1725,7 +1742,7 @@ function App() {
       const timeline = lyricsTimeline;
       const demoIndex = getDemoLyricIndex();
       const activeIndex = source === "LIVE" ? getLiveLyricIndex() : demoIndex;
-      controller.updateTrack({
+      const kineticInput = {
         source,
         timeline,
         activeIndex,
@@ -1740,12 +1757,23 @@ function App() {
         demoLines: LYRICS,
         demoTimedLines: DEMO_TIMED_LINES,
         demoIndex,
-      });
+      };
+      controller.updateTrack(kineticInput);
       const size = viewSizeFromCanvas();
       if (size) {
         controller.setViewSize(size);
       }
       visualizer.setKineticRenderState(controller.getRenderState(measureText));
+      const v2 = kineticV2ControllerRef.current;
+      if (v2) {
+        const v2Track = adaptLyricsForKinetic(kineticInput);
+        v2.syncTrack(
+          v2Track,
+          isPlayingRef.current,
+          playbackPositionRef.current,
+          kineticInput.durationMs,
+        );
+      }
     };
 
     syncKineticTrack();
@@ -1768,6 +1796,9 @@ function App() {
     activeAlbum,
     liveStatus?.durationMs,
     measureText,
+    mode,
+    creative.kineticEngine,
+    kineticV2Generation,
   ]);
 
   useEffect(() => {
@@ -1783,15 +1814,19 @@ function App() {
 
   useEffect(() => {
     const visualizer = visualizerRef.current;
+    const v2 = kineticV2ControllerRef.current;
+    if (v2) {
+      v2.setPlayback(isPlaying, playbackPositionRef.current);
+    }
     if (!visualizer) {
       return;
     }
-    if (isPlaying) {
+    if (isPlaying && creative.kineticEngine !== "v2") {
       visualizer.start();
     } else {
       visualizer.stop();
     }
-  }, [isPlaying]);
+  }, [isPlaying, creative.kineticEngine]);
 
   const startDemo = useCallback(async () => {
     loadRequestSeqRef.current += 1;
@@ -1805,6 +1840,7 @@ function App() {
     setTrackName(null);
     liveDurationRef.current = 0;
     livePositionRef.current = 0;
+    playbackPositionRef.current = 0;
     syncProgress(0, 0);
     clearLyricsTimeline(null, true);
     setDemoLyricIndex(0);
@@ -1812,7 +1848,9 @@ function App() {
 
     if (!isTauriRuntime) {
       setDemoPlaying(true);
-      visualizerRef.current?.start();
+      if (kineticEngineRef.current === "v1") {
+        visualizerRef.current?.start();
+      }
       return;
     }
 
@@ -1824,7 +1862,9 @@ function App() {
         return;
       }
       setDemoPlaying(status.running);
-      visualizerRef.current?.start();
+      if (kineticEngineRef.current === "v1") {
+        visualizerRef.current?.start();
+      }
     } catch (error) {
       if (activeLoadRef.current.source !== "DEMO") {
         return;
@@ -3106,6 +3146,12 @@ function App() {
     creativeFallbackArtworkKey,
     creativeNeedsAlbumPalette,
   );
+  const kineticV2Accent = useMemo(
+    () =>
+      resolveCreativeVisuals(creative, appearance.theme, creativeAlbumPalette)
+        .primary,
+    [creative, appearance.theme, creativeAlbumPalette],
+  );
 
   useEffect(() => {
     applyCreativeToDocument(
@@ -4289,10 +4335,13 @@ function App() {
           return;
         }
         syncProgress(status.positionMs, status.durationMs);
+        const seekPosition = status.positionMs ?? target;
+        playbackPositionRef.current = seekPosition;
         const kineticCtrl = kineticControllerRef.current;
         if (kineticCtrl) {
-          kineticCtrl.seek(status.positionMs ?? target);
+          kineticCtrl.seek(seekPosition);
         }
+        kineticV2ControllerRef.current?.seek(seekPosition);
       } catch (error) {
         if (!sameActiveLoad(activeLoadRef.current, expected)) {
           return;
@@ -4425,7 +4474,9 @@ function App() {
     const setup = async () => {
       if (!isTauriRuntime) {
         setDemoPlaying(true);
-        visualizerRef.current?.start();
+        if (kineticEngineRef.current === "v1") {
+          visualizerRef.current?.start();
+        }
         // K2.8: outside Tauri there is no Rust audio source, so the DEMO
         // pipeline is driven locally. This is what makes KINETIC (and the
         // browser visual checks) actually run without the desktop shell.
@@ -4437,6 +4488,7 @@ function App() {
           lineMs: demoOptions.wordTimings ? DEMO_ENHANCED_LINE_MS : demoOptions.lineMs,
           onFrame: (frame) => {
             visualizerRef.current?.pushAudio(frame);
+            playbackPositionRef.current = frame.timestampMs;
             const controller = kineticControllerRef.current;
             if (controller) {
               // The browser demo has no audio-status events, so the playback
@@ -4449,6 +4501,11 @@ function App() {
                 error: null,
               });
               controller.updateAudio(frame);
+            }
+            const kineticV2 = kineticV2ControllerRef.current;
+            if (kineticV2) {
+              kineticV2.setAudio(frame);
+              kineticV2.setPlayback(true, frame.timestampMs);
             }
           },
           onLine: (index) => {
@@ -4514,6 +4571,13 @@ function App() {
             }
           }
           livePositionRef.current = frame.timestampMs;
+          playbackPositionRef.current = frame.timestampMs;
+
+          const kineticV2 = kineticV2ControllerRef.current;
+          if (kineticV2) {
+            kineticV2.setAudio(frame);
+            kineticV2.setPlayback(isPlayingRef.current, frame.timestampMs);
+          }
 
           if (timeRef.current) {
             const text = formatPlaybackTime(frame.timestampMs);
@@ -4552,6 +4616,10 @@ function App() {
           if (status.source === "LIVE") {
             // One correlated path: stale/previous-load LIVE statuses are
             // rejected here before UI, queue, duration or KINETIC change.
+            kineticV2ControllerRef.current?.setPlayback(
+              status.running,
+              status.positionMs ?? playbackPositionRef.current,
+            );
             handleLiveStatus(status);
             return;
           }
@@ -4572,6 +4640,10 @@ function App() {
               error: status.error ?? null,
             });
           }
+          kineticV2ControllerRef.current?.setPlayback(
+            status.running,
+            playbackPositionRef.current,
+          );
           if (status.error) {
             setIpcError(status.error);
             setDemoPlaying(false);
@@ -4593,7 +4665,9 @@ function App() {
         if (!disposed) {
           setIpcError(error instanceof Error ? error.message : String(error));
           setDemoPlaying(false);
-          visualizerRef.current?.start();
+          if (kineticEngineRef.current === "v1") {
+            visualizerRef.current?.start();
+          }
         }
       }
     };
@@ -5591,6 +5665,7 @@ function App() {
       data-experience={creative.mode}
       data-workspace={creative.workspaceCollapsed ? "collapsed" : "open"}
       data-mode-transition={modeTransition}
+      data-kinetic-engine={creative.kineticEngine}
       data-reduced-motion={
         systemReducedMotion || creative.reduceMotion ? "true" : "false"
       }
@@ -6022,6 +6097,17 @@ function App() {
 
         {mode === "kinetic" && (
           <section className="mode-layer kinetic-layer" aria-label="Kinetic mode">
+            {creative.kineticEngine === "v2" && (
+              <KineticV2Stage
+                controllerRef={kineticV2ControllerRef}
+                accent={kineticV2Accent}
+                reduceMotion={systemReducedMotion || creative.reduceMotion}
+                emptyMessage={
+                  lyricsView.kind === "status" ? lyricsView.detail : null
+                }
+                onReady={handleKineticV2Ready}
+              />
+            )}
             <KineticWorkspaceStage
               settings={creative}
               theme={appearance.theme}

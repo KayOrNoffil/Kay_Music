@@ -5,7 +5,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::audio_frame::{AudioFrameSource, PlaybackStatus};
-use crate::gst_pipeline::{BusEvent, GstPipeline};
+use crate::gst_pipeline::{BusEvent, GstPipeline, VisualStreamSnapshot};
 use crate::playback_source::{PlaybackSource, RemoteUriSource, redact_urls};
 
 const CONTROL_TICK: Duration = Duration::from_millis(50);
@@ -48,6 +48,7 @@ enum Command {
         reply: SyncSender<Result<PlaybackStatus, String>>,
     },
     Stop(SyncSender<Result<PlaybackStatus, String>>),
+    VisualStreamDiag(SyncSender<Result<VisualStreamSnapshot, String>>),
     Shutdown,
 }
 
@@ -185,6 +186,19 @@ impl PlaybackService {
             .unwrap_or_else(|_| initial_status(DEFAULT_VOLUME))
     }
 
+    /// Diagnostic-only snapshot of the currently installed pipeline. The
+    /// command travels through the actor so the pipeline is read serially with
+    /// playback control, and the reply timeout prevents a UI stall on teardown.
+    pub fn visual_stream_diag(&self) -> Result<VisualStreamSnapshot, String> {
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        self.tx
+            .send(Command::VisualStreamDiag(reply_tx))
+            .map_err(|_| "playback service is not running".to_string())?;
+        reply_rx
+            .recv_timeout(Duration::from_secs(2))
+            .map_err(|_| "visual stream diagnostics timed out".to_string())?
+    }
+
     pub fn shutdown(&self) {
         let _ = self.tx.send(Command::Shutdown);
         let handle = self.join.lock().ok().and_then(|mut guard| guard.take());
@@ -287,6 +301,14 @@ impl Actor {
             }
             Command::Stop(reply) => {
                 let result = self.stop();
+                let _ = reply.send(result);
+            }
+            Command::VisualStreamDiag(reply) => {
+                let result = self
+                    .pipeline
+                    .as_ref()
+                    .map(GstPipeline::visual_stream_snapshot)
+                    .ok_or_else(|| "no active playback pipeline".to_string());
                 let _ = reply.send(result);
             }
             Command::Shutdown => unreachable!("shutdown handled by run loop"),

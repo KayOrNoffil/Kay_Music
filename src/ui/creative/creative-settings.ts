@@ -42,6 +42,10 @@ export type CreativePresetId = (typeof CREATIVE_PRESET_IDS)[number];
 export const CREATIVE_PALETTE_MODES = ["preset", "album", "manual"] as const;
 export type CreativePaletteMode = (typeof CREATIVE_PALETTE_MODES)[number];
 
+/** KINETIC visual engine selection. V1 remains the default. */
+export const KINETIC_ENGINES = ["v1", "v2"] as const;
+export type KineticEngineId = (typeof KINETIC_ENGINES)[number];
+
 export interface CreativeSettings {
   schemaVersion: typeof CREATIVE_SCHEMA_VERSION;
   mode: ExperienceMode;
@@ -55,6 +59,8 @@ export interface CreativeSettings {
   reduceMotion: boolean;
   scenePin: ShotId | null;
   workspaceCollapsed: boolean;
+  /** Independent KINETIC engine selector (V1 / V2.0). */
+  kineticEngine: KineticEngineId;
 }
 
 export interface CreativePresetDefinition {
@@ -206,6 +212,7 @@ export function createDefaultCreativeSettings(): CreativeSettings {
     reduceMotion: false,
     scenePin: null,
     workspaceCollapsed: false,
+    kineticEngine: "v1",
   };
 }
 
@@ -239,6 +246,13 @@ export function isEverydayView(value: unknown): value is EverydayView {
   return (
     typeof value === "string" &&
     (EVERYDAY_VIEWS as readonly string[]).includes(value)
+  );
+}
+
+export function isKineticEngineId(value: unknown): value is KineticEngineId {
+  return (
+    typeof value === "string" &&
+    (KINETIC_ENGINES as readonly string[]).includes(value)
   );
 }
 
@@ -312,6 +326,9 @@ export function sanitizeCreativeSettings(input: unknown): CreativeSettings {
       typeof input.workspaceCollapsed === "boolean"
         ? input.workspaceCollapsed
         : defaults.workspaceCollapsed,
+    kineticEngine: isKineticEngineId(input.kineticEngine)
+      ? input.kineticEngine
+      : defaults.kineticEngine,
   };
 }
 
@@ -817,6 +834,7 @@ export function creativeSettingsEqual(
     a.wordGlow === b.wordGlow &&
     a.reduceMotion === b.reduceMotion &&
     a.scenePin === b.scenePin &&
-    a.workspaceCollapsed === b.workspaceCollapsed
+    a.workspaceCollapsed === b.workspaceCollapsed &&
+    a.kineticEngine === b.kineticEngine
   );
 }

@@ -1,0 +1,880 @@
+{
+  "capturedAt": "2026-12-28T15:49:32.901Z",
+  "trackPath": "vk:446806099:456246192",
+  "load": {
+    "running": true,
+    "source": "LIVE",
+    "targetFps": 30,
+    "emittedFrames": 0,
+    "error": null,
+    "positionMs": null,
+    "durationMs": null,
+    "volume": 0.12,
+    "ended": false,
+    "playbackSequence": 2,
+    "loadId": 2,
+    "trackPath": "vk:446806099:456246192"
+  },
+  "samples": [
+    {
+      "monoMs": 1516564.900000006,
+      "status": {
+        "running": true,
+        "source": "LIVE",
+        "targetFps": 30,
+        "emittedFrames": 1,
+        "error": null,
+        "positionMs": 520,
+        "durationMs": 328437,
+        "volume": 0.12,
+        "ended": false,
+        "playbackSequence": 2,
+        "loadId": 2,
+        "trackPath": "vk:446806099:456246192"
+      },
+      "diag": {
+        "queue": {
+          "maxSizeBuffers": 16,
+          "maxSizeBytes": 10485760,
+          "maxSizeTimeMs": 1000,
+          "leaky": "downstream"
+        },
+        "queueLevels": {
+          "currentLevelBuffers": 16,
+          "currentLevelBytes": 160496,
+          "currentLevelTimeMs": 417.958333
+        },
+        "queueLeakedBuffersEstimate": 61,
+        "queueOverrunEvents": 61,
+        "appsink": {
+          "sync": true,
+          "maxBuffers": 16,
+          "leakyType": "none"
+        },
+        "vqueueLeaky": "downstream",
+        "stages": {
+          "queueInput": {
+            "stage": "queue_input",
+            "count": 80,
+            "bytes": 802200,
+            "meanIntervalMs": 6.873482278481013,
+            "p95IntervalMs": 30.2553,
+            "maxIntervalMs": 30.6649,
+            "currentRateHz": 145.48666301660887,
+            "recentIntervals": 79,
+            "firstPtsMs": 0,
+            "lastPtsMs": 2062.9375,
+            "ptsRegressions": 0
+          },
+          "queueOutput": {
+            "stage": "queue_output",
+            "count": 3,
+            "bytes": 29808,
+            "meanIntervalMs": 15.453700000000001,
+            "p95IntervalMs": 30.0986,
+            "maxIntervalMs": 30.0986,
+            "currentRateHz": 64.70942233898677,
+            "recentIntervals": 2,
+            "firstPtsMs": 0,
+            "lastPtsMs": 1148.645833,
+            "ptsRegressions": 0
+          },
+          "appsinkSink": {
+            "stage": "appsink_sink",
+            "count": 3,
+            "bytes": 29808,
+            "meanIntervalMs": 15.4522,
+            "p95IntervalMs": 30.0991,
+            "maxIntervalMs": 30.0991,
+            "currentRateHz": 64.71570391271146,
+            "recentIntervals": 2,
+            "firstPtsMs": 0,
+            "lastPtsMs": 1148.645833,
+            "ptsRegressions": 0
+          }
+        },
+        "tap": {
+          "callbacks": 2,
+          "inputFrames": 2472,
+          "blocks": 1,
+          "fullBlocks": 1,
+          "partialBlocks": 0,
+          "framesInBlocks": 1600,
+          "emittedFrames": 1,
+          "droppedFrames": 0,
+          "firstFrameSequence": 0,
+          "lastFrameSequence": 0,
+          "callbackCount": 2,
+          "callbackMeanMs": 0.30615000000000003,
+          "callbackMaxMs": 0.41750000000000004
+        }
+      }
+    },
+    {
+      "monoMs": 1517586.299999997,
+      "status": {
+        "running": true,
+        "source": "LIVE",
+        "targetFps": 30,
+        "emittedFrames": 2,
+        "error": null,
+        "positionMs": 1530,
+        "durationMs": 328437,
+        "volume": 0.12,
+        "ended": false,
+        "playbackSequence": 2,
+        "loadId": 2,
+        "trackPath": "vk:446806099:456246192"
+      },
+      "diag": {
+        "queue": {
+          "maxSizeBuffers": 16,
+          "maxSizeBytes": 10485760,
+          "maxSizeTimeMs": 1000,
+          "leaky": "downstream"
+        },
+        "queueLevels": {
+          "currentLevelBuffers": 16,
+          "currentLevelBytes": 160496,
+          "currentLevelTimeMs": 417.958333
+        },
+        "queueLeakedBuffersEstimate": 99,
+        "queueOverrunEvents": 99,
+        "appsink": {
+          "sync": true,
+          "maxBuffers": 16,
+          "leakyType": "none"
+        },
+        "vqueueLeaky": "downstream",
+        "stages": {
+          "queueInput": {
+            "stage": "queue_input",
+            "count": 119,
+            "bytes": 1193408,
+            "meanIntervalMs": 13.242483050847458,
+            "p95IntervalMs": 30.4328,
+            "maxIntervalMs": 30.784499999999998,
+            "currentRateHz": 75.51453878855482,
+            "recentIntervals": 118,
+            "firstPtsMs": 0,
+            "lastPtsMs": 3081.708333,
+            "ptsRegressions": 0
+          },
+          "queueOutput": {
+            "stage": "queue_output",
+            "count": 4,
+            "bytes": 39840,
+            "meanIntervalMs": 384.74256666666673,
+            "p95IntervalMs": 1123.3203,
+            "maxIntervalMs": 1123.3203,
+            "currentRateHz": 2.5991405335359734,
+            "recentIntervals": 3,
+            "firstPtsMs": 0,
+            "lastPtsMs": 2271.916667,
+            "ptsRegressions": 0
+          },
+          "appsinkSink": {
+            "stage": "appsink_sink",
+            "count": 4,
+            "bytes": 39840,
+            "meanIntervalMs": 384.74146666666667,
+            "p95IntervalMs": 1123.3200000000002,
+            "maxIntervalMs": 1123.3200000000002,
+            "currentRateHz": 2.599147964641884,
+            "recentIntervals": 3,
+            "firstPtsMs": 0,
+            "lastPtsMs": 2271.916667,
+            "ptsRegressions": 0
+          }
+        },
+        "tap": {
+          "callbacks": 3,
+          "inputFrames": 3726,
+          "blocks": 2,
+          "fullBlocks": 1,
+          "partialBlocks": 1,
+          "framesInBlocks": 2472,
+          "emittedFrames": 2,
+          "droppedFrames": 0,
+          "firstFrameSequence": 0,
+          "lastFrameSequence": 1,
+          "callbackCount": 3,
+          "callbackMeanMs": 0.29033333333333333,
+          "callbackMaxMs": 0.41750000000000004
+        }
+      }
+    },
+    {
+      "monoMs": 1518608.600000009,
+      "status": {
+        "running": true,
+        "source": "LIVE",
+        "targetFps": 30,
+        "emittedFrames": 3,
+        "error": null,
+        "positionMs": 2550,
+        "durationMs": 328437,
+        "volume": 0.12,
+        "ended": false,
+        "playbackSequence": 2,
+        "loadId": 2,
+        "trackPath": "vk:446806099:456246192"
+      },
+      "diag": {
+        "queue": {
+          "maxSizeBuffers": 16,
+          "maxSizeBytes": 10485760,
+          "maxSizeTimeMs": 1000,
+          "leaky": "downstream"
+        },
+        "queueLevels": {
+          "currentLevelBuffers": 16,
+          "currentLevelBytes": 160496,
+          "currentLevelTimeMs": 417.958334
+        },
+        "queueLeakedBuffersEstimate": 137,
+        "queueOverrunEvents": 137,
+        "appsink": {
+          "sync": true,
+          "maxBuffers": 16,
+          "leakyType": "none"
+        },
+        "vqueueLeaky": "downstream",
+        "stages": {
+          "queueInput": {
+            "stage": "queue_input",
+            "count": 158,
+            "bytes": 1584616,
+            "meanIntervalMs": 16.45166050955414,
+            "p95IntervalMs": 30.6633,
+            "maxIntervalMs": 30.8111,
+            "currentRateHz": 49.61646088110305,
+            "recentIntervals": 128,
+            "firstPtsMs": 0,
+            "lastPtsMs": 4100.479167,
+            "ptsRegressions": 0
+          },
+          "queueOutput": {
+            "stage": "queue_output",
+            "count": 5,
+            "bytes": 49872,
+            "meanIntervalMs": 572.0589500000001,
+            "p95IntervalMs": 1134.0081,
+            "maxIntervalMs": 1134.0081,
+            "currentRateHz": 1.7480715929713184,
+            "recentIntervals": 4,
+            "firstPtsMs": 0,
+            "lastPtsMs": 3395.1875,
+            "ptsRegressions": 0
+          },
+          "appsinkSink": {
+            "stage": "appsink_sink",
+            "count": 5,
+            "bytes": 49872,
+            "meanIntervalMs": 572.059675,
+            "p95IntervalMs": 1134.0143,
+            "maxIntervalMs": 1134.0143,
+            "currentRateHz": 1.7480693775522633,
+            "recentIntervals": 4,
+            "firstPtsMs": 0,
+            "lastPtsMs": 3395.1875,
+            "ptsRegressions": 0
+          }
+        },
+        "tap": {
+          "callbacks": 4,
+          "inputFrames": 4980,
+          "blocks": 3,
+          "fullBlocks": 1,
+          "partialBlocks": 2,
+          "framesInBlocks": 3726,
+          "emittedFrames": 3,
+          "droppedFrames": 0,
+          "firstFrameSequence": 0,
+          "lastFrameSequence": 2,
+          "callbackCount": 4,
+          "callbackMeanMs": 0.31105,
+          "callbackMaxMs": 0.41750000000000004
+        }
+      }
+    },
+    {
+      "monoMs": 1519620.5,
+      "status": {
+        "running": true,
+        "source": "LIVE",
+        "targetFps": 30,
+        "emittedFrames": 4,
+        "error": null,
+        "positionMs": 3580,
+        "durationMs": 328437,
+        "volume": 0.12,
+        "ended": false,
+        "playbackSequence": 2,
+        "loadId": 2,
+        "trackPath": "vk:446806099:456246192"
+      },
+      "diag": {
+        "queue": {
+          "maxSizeBuffers": 16,
+          "maxSizeBytes": 10485760,
+          "maxSizeTimeMs": 1000,
+          "leaky": "downstream"
+        },
+        "queueLevels": {
+          "currentLevelBuffers": 16,
+          "currentLevelBytes": 160496,
+          "currentLevelTimeMs": 417.958333
+        },
+        "queueLeakedBuffersEstimate": 174,
+        "queueOverrunEvents": 174,
+        "appsink": {
+          "sync": true,
+          "maxBuffers": 16,
+          "leakyType": "none"
+        },
+        "vqueueLeaky": "downstream",
+        "stages": {
+          "queueInput": {
+            "stage": "queue_input",
+            "count": 196,
+            "bytes": 1965800,
+            "meanIntervalMs": 18.323451282051288,
+            "p95IntervalMs": 30.666700000000002,
+            "maxIntervalMs": 30.9941,
+            "currentRateHz": 38.32055268056606,
+            "recentIntervals": 128,
+            "firstPtsMs": 0,
+            "lastPtsMs": 5093.145833,
+            "ptsRegressions": 0
+          },
+          "queueOutput": {
+            "stage": "queue_output",
+            "count": 6,
+            "bytes": 59904,
+            "meanIntervalMs": 681.0200000000001,
+            "p95IntervalMs": 1134.0081,
+            "maxIntervalMs": 1134.0081,
+            "currentRateHz": 1.468385656808904,
+            "recentIntervals": 5,
+            "firstPtsMs": 0,
+            "lastPtsMs": 4518.4375,
+            "ptsRegressions": 0
+          },
+          "appsinkSink": {
+            "stage": "appsink_sink",
+            "count": 6,
+            "bytes": 59904,
+            "meanIntervalMs": 681.0209,
+            "p95IntervalMs": 1134.0143,
+            "maxIntervalMs": 1134.0143,
+            "currentRateHz": 1.4683837162706754,
+            "recentIntervals": 5,
+            "firstPtsMs": 0,
+            "lastPtsMs": 4518.4375,
+            "ptsRegressions": 0
+          }
+        },
+        "tap": {
+          "callbacks": 5,
+          "inputFrames": 6234,
+          "blocks": 4,
+          "fullBlocks": 1,
+          "partialBlocks": 3,
+          "framesInBlocks": 4980,
+          "emittedFrames": 4,
+          "droppedFrames": 0,
+          "firstFrameSequence": 0,
+          "lastFrameSequence": 3,
+          "callbackCount": 5,
+          "callbackMeanMs": 0.34663999999999995,
+          "callbackMaxMs": 0.48899999999999993
+        }
+      }
+    },
+    {
+      "monoMs": 1520632,
+      "status": {
+        "running": true,
+        "source": "LIVE",
+        "targetFps": 30,
+        "emittedFrames": 5,
+        "error": null,
+        "positionMs": 4590,
+        "durationMs": 328437,
+        "volume": 0.12,
+        "ended": false,
+        "playbackSequence": 2,
+        "loadId": 2,
+        "trackPath": "vk:446806099:456246192"
+      },
+      "diag": {
+        "queue": {
+          "maxSizeBuffers": 16,
+          "maxSizeBytes": 10485760,
+          "maxSizeTimeMs": 1000,
+          "leaky": "downstream"
+        },
+        "queueLevels": {
+          "currentLevelBuffers": 16,
+          "currentLevelBytes": 160496,
+          "currentLevelTimeMs": 417.958334
+        },
+        "queueLeakedBuffersEstimate": 212,
+        "queueOverrunEvents": 212,
+        "appsink": {
+          "sync": true,
+          "maxBuffers": 16,
+          "leakyType": "none"
+        },
+        "vqueueLeaky": "downstream",
+        "stages": {
+          "queueInput": {
+            "stage": "queue_input",
+            "count": 235,
+            "bytes": 2357008,
+            "meanIntervalMs": 19.629177350427362,
+            "p95IntervalMs": 30.703,
+            "maxIntervalMs": 30.9941,
+            "currentRateHz": 38.205863400129005,
+            "recentIntervals": 128,
+            "firstPtsMs": 0,
+            "lastPtsMs": 6111.916667,
+            "ptsRegressions": 0
+          },
+          "queueOutput": {
+            "stage": "queue_output",
+            "count": 7,
+            "bytes": 69936,
+            "meanIntervalMs": 754.4238833333334,
+            "p95IntervalMs": 1134.0081,
+            "maxIntervalMs": 1134.0081,
+            "currentRateHz": 1.325514769736103,
+            "recentIntervals": 6,
+            "firstPtsMs": 0,
+            "lastPtsMs": 5641.708333,
+            "ptsRegressions": 0
+          },
+          "appsinkSink": {
+            "stage": "appsink_sink",
+            "count": 7,
+            "bytes": 69936,
+            "meanIntervalMs": 754.4237333333334,
+            "p95IntervalMs": 1134.0143,
+            "maxIntervalMs": 1134.0143,
+            "currentRateHz": 1.325515033284566,
+            "recentIntervals": 6,
+            "firstPtsMs": 0,
+            "lastPtsMs": 5641.708333,
+            "ptsRegressions": 0
+          }
+        },
+        "tap": {
+          "callbacks": 6,
+          "inputFrames": 7488,
+          "blocks": 5,
+          "fullBlocks": 1,
+          "partialBlocks": 4,
+          "framesInBlocks": 6234,
+          "emittedFrames": 5,
+          "droppedFrames": 0,
+          "firstFrameSequence": 0,
+          "lastFrameSequence": 4,
+          "callbackCount": 6,
+          "callbackMeanMs": 0.39704999999999996,
+          "callbackMaxMs": 0.6491
+        }
+      }
+    },
+    {
+      "monoMs": 1521643.600000009,
+      "status": {
+        "running": true,
+        "source": "LIVE",
+        "targetFps": 30,
+        "emittedFrames": 5,
+        "error": null,
+        "positionMs": 5600,
+        "durationMs": 328437,
+        "volume": 0.12,
+        "ended": false,
+        "playbackSequence": 2,
+        "loadId": 2,
+        "trackPath": "vk:446806099:456246192"
+      },
+      "diag": {
+        "queue": {
+          "maxSizeBuffers": 16,
+          "maxSizeBytes": 10485760,
+          "maxSizeTimeMs": 1000,
+          "leaky": "downstream"
+        },
+        "queueLevels": {
+          "currentLevelBuffers": 16,
+          "currentLevelBytes": 160496,
+          "currentLevelTimeMs": 417.958333
+        },
+        "queueLeakedBuffersEstimate": 251,
+        "queueOverrunEvents": 251,
+        "appsink": {
+          "sync": true,
+          "maxBuffers": 16,
+          "leakyType": "none"
+        },
+        "vqueueLeaky": "downstream",
+        "stages": {
+          "queueInput": {
+            "stage": "queue_input",
+            "count": 274,
+            "bytes": 2748216,
+            "meanIntervalMs": 20.561472527472528,
+            "p95IntervalMs": 30.6611,
+            "maxIntervalMs": 30.9941,
+            "currentRateHz": 38.19857661360188,
+            "recentIntervals": 128,
+            "firstPtsMs": 0,
+            "lastPtsMs": 7130.6875,
+            "ptsRegressions": 0
+          },
+          "queueOutput": {
+            "stage": "queue_output",
+            "count": 7,
+            "bytes": 69936,
+            "meanIntervalMs": 754.4238833333334,
+            "p95IntervalMs": 1134.0081,
+            "maxIntervalMs": 1134.0081,
+            "currentRateHz": 1.325514769736103,
+            "recentIntervals": 6,
+            "firstPtsMs": 0,
+            "lastPtsMs": 5641.708333,
+            "ptsRegressions": 0
+          },
+          "appsinkSink": {
+            "stage": "appsink_sink",
+            "count": 7,
+            "bytes": 69936,
+            "meanIntervalMs": 754.4237333333334,
+            "p95IntervalMs": 1134.0143,
+            "maxIntervalMs": 1134.0143,
+            "currentRateHz": 1.325515033284566,
+            "recentIntervals": 6,
+            "firstPtsMs": 0,
+            "lastPtsMs": 5641.708333,
+            "ptsRegressions": 0
+          }
+        },
+        "tap": {
+          "callbacks": 6,
+          "inputFrames": 7488,
+          "blocks": 5,
+          "fullBlocks": 1,
+          "partialBlocks": 4,
+          "framesInBlocks": 6234,
+          "emittedFrames": 5,
+          "droppedFrames": 0,
+          "firstFrameSequence": 0,
+          "lastFrameSequence": 4,
+          "callbackCount": 6,
+          "callbackMeanMs": 0.39704999999999996,
+          "callbackMaxMs": 0.6491
+        }
+      }
+    },
+    {
+      "monoMs": 1522653.299999997,
+      "status": {
+        "running": true,
+        "source": "LIVE",
+        "targetFps": 30,
+        "emittedFrames": 6,
+        "error": null,
+        "positionMs": 6610,
+        "durationMs": 328437,
+        "volume": 0.12,
+        "ended": false,
+        "playbackSequence": 2,
+        "loadId": 2,
+        "trackPath": "vk:446806099:456246192"
+      },
+      "diag": {
+        "queue": {
+          "maxSizeBuffers": 16,
+          "maxSizeBytes": 10485760,
+          "maxSizeTimeMs": 1000,
+          "leaky": "downstream"
+        },
+        "queueLevels": {
+          "currentLevelBuffers": 16,
+          "currentLevelBytes": 160496,
+          "currentLevelTimeMs": 417.958333
+        },
+        "queueLeakedBuffersEstimate": 288,
+        "queueOverrunEvents": 288,
+        "appsink": {
+          "sync": true,
+          "maxBuffers": 16,
+          "leakyType": "none"
+        },
+        "vqueueLeaky": "downstream",
+        "stages": {
+          "queueInput": {
+            "stage": "queue_input",
+            "count": 312,
+            "bytes": 3129392,
+            "meanIntervalMs": 21.229209003215423,
+            "p95IntervalMs": 30.703,
+            "maxIntervalMs": 31.457400000000003,
+            "currentRateHz": 38.32769786419504,
+            "recentIntervals": 128,
+            "firstPtsMs": 0,
+            "lastPtsMs": 8123.354167,
+            "ptsRegressions": 0
+          },
+          "queueOutput": {
+            "stage": "queue_output",
+            "count": 8,
+            "bytes": 79968,
+            "meanIntervalMs": 806.7516571428571,
+            "p95IntervalMs": 1134.0081,
+            "maxIntervalMs": 1134.0081,
+            "currentRateHz": 1.2395388235600775,
+            "recentIntervals": 7,
+            "firstPtsMs": 0,
+            "lastPtsMs": 6764.979167,
+            "ptsRegressions": 0
+          },
+          "appsinkSink": {
+            "stage": "appsink_sink",
+            "count": 8,
+            "bytes": 79968,
+            "meanIntervalMs": 806.7514571428572,
+            "p95IntervalMs": 1134.0143,
+            "maxIntervalMs": 1134.0143,
+            "currentRateHz": 1.2395391308514523,
+            "recentIntervals": 7,
+            "firstPtsMs": 0,
+            "lastPtsMs": 6764.979167,
+            "ptsRegressions": 0
+          }
+        },
+        "tap": {
+          "callbacks": 7,
+          "inputFrames": 8742,
+          "blocks": 6,
+          "fullBlocks": 1,
+          "partialBlocks": 5,
+          "framesInBlocks": 7488,
+          "emittedFrames": 6,
+          "droppedFrames": 0,
+          "firstFrameSequence": 0,
+          "lastFrameSequence": 5,
+          "callbackCount": 7,
+          "callbackMeanMs": 0.3929142857142857,
+          "callbackMaxMs": 0.6491
+        }
+      }
+    },
+    {
+      "monoMs": 1523674.700000003,
+      "status": {
+        "running": true,
+        "source": "LIVE",
+        "targetFps": 30,
+        "emittedFrames": 7,
+        "error": null,
+        "positionMs": 7620,
+        "durationMs": 328437,
+        "volume": 0.12,
+        "ended": false,
+        "playbackSequence": 2,
+        "loadId": 2,
+        "trackPath": "vk:446806099:456246192"
+      },
+      "diag": {
+        "queue": {
+          "maxSizeBuffers": 16,
+          "maxSizeBytes": 10485760,
+          "maxSizeTimeMs": 1000,
+          "leaky": "downstream"
+        },
+        "queueLevels": {
+          "currentLevelBuffers": 16,
+          "currentLevelBytes": 160496,
+          "currentLevelTimeMs": 417.958334
+        },
+        "queueLeakedBuffersEstimate": 327,
+        "queueOverrunEvents": 327,
+        "appsink": {
+          "sync": true,
+          "maxBuffers": 16,
+          "leakyType": "none"
+        },
+        "vqueueLeaky": "downstream",
+        "stages": {
+          "queueInput": {
+            "stage": "queue_input",
+            "count": 352,
+            "bytes": 3530632,
+            "meanIntervalMs": 21.775532763532755,
+            "p95IntervalMs": 30.7486,
+            "maxIntervalMs": 31.5917,
+            "currentRateHz": 38.32259372583693,
+            "recentIntervals": 128,
+            "firstPtsMs": 0,
+            "lastPtsMs": 9168.25,
+            "ptsRegressions": 0
+          },
+          "queueOutput": {
+            "stage": "queue_output",
+            "count": 9,
+            "bytes": 89992,
+            "meanIntervalMs": 845.6496374999999,
+            "p95IntervalMs": 1134.0081,
+            "maxIntervalMs": 1134.0081,
+            "currentRateHz": 1.1825228270141606,
+            "recentIntervals": 8,
+            "firstPtsMs": 0,
+            "lastPtsMs": 7888.25,
+            "ptsRegressions": 0
+          },
+          "appsinkSink": {
+            "stage": "appsink_sink",
+            "count": 9,
+            "bytes": 89992,
+            "meanIntervalMs": 845.6499000000001,
+            "p95IntervalMs": 1134.0143,
+            "maxIntervalMs": 1134.0143,
+            "currentRateHz": 1.1825224599447122,
+            "recentIntervals": 8,
+            "firstPtsMs": 0,
+            "lastPtsMs": 7888.25,
+            "ptsRegressions": 0
+          }
+        },
+        "tap": {
+          "callbacks": 8,
+          "inputFrames": 9996,
+          "blocks": 7,
+          "fullBlocks": 1,
+          "partialBlocks": 6,
+          "framesInBlocks": 8742,
+          "emittedFrames": 7,
+          "droppedFrames": 0,
+          "firstFrameSequence": 0,
+          "lastFrameSequence": 6,
+          "callbackCount": 8,
+          "callbackMeanMs": 0.4045125,
+          "callbackMaxMs": 0.6491
+        }
+      }
+    },
+    {
+      "monoMs": 1524699.799999997,
+      "status": {
+        "running": true,
+        "source": "LIVE",
+        "targetFps": 30,
+        "emittedFrames": 8,
+        "error": null,
+        "positionMs": 8660,
+        "durationMs": 328437,
+        "volume": 0.12,
+        "ended": false,
+        "playbackSequence": 2,
+        "loadId": 2,
+        "trackPath": "vk:446806099:456246192"
+      },
+      "diag": {
+        "queue": {
+          "maxSizeBuffers": 16,
+          "maxSizeBytes": 10485760,
+          "maxSizeTimeMs": 1000,
+          "leaky": "downstream"
+        },
+        "queueLevels": {
+          "currentLevelBuffers": 16,
+          "currentLevelBytes": 160496,
+          "currentLevelTimeMs": 417.958333
+        },
+        "queueLeakedBuffersEstimate": 365,
+        "queueOverrunEvents": 365,
+        "appsink": {
+          "sync": true,
+          "maxBuffers": 16,
+          "leakyType": "none"
+        },
+        "vqueueLeaky": "downstream",
+        "stages": {
+          "queueInput": {
+            "stage": "queue_input",
+            "count": 391,
+            "bytes": 3921848,
+            "meanIntervalMs": 22.2117064102564,
+            "p95IntervalMs": 30.8645,
+            "maxIntervalMs": 51.067800000000005,
+            "currentRateHz": 38.3207454175349,
+            "recentIntervals": 128,
+            "firstPtsMs": 0,
+            "lastPtsMs": 10187.020833,
+            "ptsRegressions": 0
+          },
+          "queueOutput": {
+            "stage": "queue_output",
+            "count": 10,
+            "bytes": 100024,
+            "meanIntervalMs": 877.358,
+            "p95IntervalMs": 1134.0081,
+            "maxIntervalMs": 1134.0081,
+            "currentRateHz": 1.1397855835360253,
+            "recentIntervals": 9,
+            "firstPtsMs": 0,
+            "lastPtsMs": 9011.5,
+            "ptsRegressions": 0
+          },
+          "appsinkSink": {
+            "stage": "appsink_sink",
+            "count": 10,
+            "bytes": 100024,
+            "meanIntervalMs": 877.3646555555556,
+            "p95IntervalMs": 1134.0143,
+            "maxIntervalMs": 1134.0143,
+            "currentRateHz": 1.139776937295007,
+            "recentIntervals": 9,
+            "firstPtsMs": 0,
+            "lastPtsMs": 9011.5,
+            "ptsRegressions": 0
+          }
+        },
+        "tap": {
+          "callbacks": 9,
+          "inputFrames": 11249,
+          "blocks": 8,
+          "fullBlocks": 1,
+          "partialBlocks": 7,
+          "framesInBlocks": 9996,
+          "emittedFrames": 8,
+          "droppedFrames": 0,
+          "firstFrameSequence": 0,
+          "lastFrameSequence": 7,
+          "callbackCount": 9,
+          "callbackMeanMs": 0.3995444444444444,
+          "callbackMaxMs": 0.6491
+        }
+      }
+    }
+  ],
+  "paused": {
+    "running": false,
+    "source": "LIVE",
+    "targetFps": 30,
+    "emittedFrames": 8,
+    "error": null,
+    "positionMs": 8690,
+    "durationMs": 328437,
+    "volume": 0.12,
+    "ended": false,
+    "playbackSequence": 2,
+    "loadId": 2,
+    "trackPath": "vk:446806099:456246192"
+  }
+}

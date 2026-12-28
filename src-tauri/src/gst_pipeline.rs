@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gstreamer as gst;
@@ -9,6 +10,10 @@ use crate::block_assembler::TimelineStats;
 use crate::emitter::{EmitterHandle, EventSink, LogEventSink, start_emitter};
 use crate::gst_tap::{GstTap, GstTapConfig, TapMetrics};
 use crate::playback_source::{PlaybackSource, redact_urls};
+use crate::visual_stream_diag::{
+    VisualAppSinkConfig, VisualQueueConfig, VisualQueueLevels, VisualStageSnapshot,
+    VisualStreamTelemetry, VisualTapSnapshot,
+};
 
 /// Path to the CA bundle shipped with the installed GStreamer runtime.
 fn gstreamer_ca_file() -> Option<PathBuf> {
@@ -82,11 +87,30 @@ pub struct PipelineOutcome {
     pub fatal_error: Option<String>,
 }
 
+/// Snapshot of the read-only visual-branch instrumentation. Every stage is
+/// measured independently; a missing `try_send` is not treated as a queue
+/// drop.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisualStreamSnapshot {
+    pub queue: VisualQueueConfig,
+    pub queue_levels: VisualQueueLevels,
+    pub queue_leaked_buffers_estimate: u64,
+    pub queue_overrun_events: u64,
+    pub appsink: VisualAppSinkConfig,
+    pub vqueue_leaky: String,
+    pub stages: VisualStageSnapshot,
+    pub tap: VisualTapSnapshot,
+}
+
 pub struct GstPipeline {
     pipeline: gst::Pipeline,
     appsink: AppSink,
+    vqueue: gst::Element,
+    vqueue_leaky: String,
     bus: gst::Bus,
     gst_tap: GstTap,
+    visual: Arc<VisualStreamTelemetry>,
     sink_name: String,
     description: String,
     dry_run: bool,
@@ -160,7 +184,8 @@ impl GstPipeline {
             );
         }
 
-        let (pipeline, appsink, sink_name, description) = Self::build(source, sink_kind)?;
+        let (pipeline, appsink, vqueue, sink_name, description, visual) =
+            Self::build(source, sink_kind)?;
         let bus = pipeline
             .bus()
             .ok_or_else(|| "pipeline has no bus".to_string())?;
@@ -186,8 +211,15 @@ impl GstPipeline {
         Ok(Self {
             pipeline,
             appsink,
+            vqueue_leaky: if sink_kind == AudioSinkKind::Fake {
+                "no".to_string()
+            } else {
+                "downstream".to_string()
+            },
+            vqueue,
             bus,
             gst_tap,
+            visual,
             sink_name,
             description,
             dry_run: sink_kind != AudioSinkKind::Real,
@@ -209,7 +241,17 @@ impl GstPipeline {
     fn build(
         source: &PlaybackSource,
         sink_kind: AudioSinkKind,
-    ) -> Result<(gst::Pipeline, AppSink, String, String), String> {
+    ) -> Result<
+        (
+            gst::Pipeline,
+            AppSink,
+            gst::Element,
+            String,
+            String,
+            Arc<VisualStreamTelemetry>,
+        ),
+        String,
+    > {
         let pipeline = gst::Pipeline::new();
 
         let src = gst::ElementFactory::make("uridecodebin")
@@ -259,12 +301,12 @@ impl GstPipeline {
         // stuck in a pending PAUSED state. The tap is designed to be
         // loss-tolerant. The appsink itself stays clock-synced so it can finish
         // a PAUSED transition; sync=false leaves it in PLAYING and stalls the
-        // whole pipeline. max-size-buffers bounds memory.
+        // whole pipeline. A 5 s max-size-time bounds queued audio.
         let realtime = sink_kind != AudioSinkKind::Fake;
         let vqueue_leaky = if realtime { "downstream" } else { "no" };
         let vqueue = gst::ElementFactory::make("queue")
             .name("vq")
-            .property("max-size-buffers", 16u32)
+            .property("max-size-time", 5_000_000_000u64)
             .build()
             .map_err(|_| "failed to create visualization queue")?;
         // The visualizer branch is loss-tolerant in realtime playback. It must
@@ -351,14 +393,64 @@ impl GstPipeline {
         gst::Element::link_many([&tee, &vqueue, appsink.upcast_ref()])
             .map_err(|_| "failed to link tee->vis queue->appsink")?;
 
+        let visual = Arc::new(VisualStreamTelemetry::default());
+        Self::install_visual_probes(&vqueue, &appsink, &visual);
+        let overrun_visual = Arc::clone(&visual);
+        let _ = vqueue.connect("overrun", false, move |_| {
+            overrun_visual.observe_queue_overrun();
+            None
+        });
+
         let uri = source.gstreamer_uri()?;
         src.set_property("uri", &uri);
 
         let description = format!(
-            "uridecodebin name=src ! audioconvert ! audioresample ! capsfilter(F32LE/48000/2) ! tee name=t ; t. ! queue name=aq ! volume name=volume ! {sink_name} name=audio_sink sync={realtime} ; t. ! queue name=vq max-size-buffers=16 leaky={vqueue_leaky} ! appsink name=pcm_sink sync={realtime} max-buffers=16 leaky-type=none wait-on-eos=true"
+            "uridecodebin name=src ! audioconvert ! audioresample ! capsfilter(F32LE/48000/2) ! tee name=t ; t. ! queue name=aq ! volume name=volume ! {sink_name} name=audio_sink sync={realtime} ; t. ! queue name=vq leaky={vqueue_leaky} ! appsink name=pcm_sink sync={realtime} max-buffers=16 leaky-type=none wait-on-eos=true"
         );
 
-        Ok((pipeline, appsink, sink_name, description))
+        Ok((
+            pipeline,
+            appsink,
+            vqueue,
+            sink_name,
+            description,
+            visual,
+        ))
+    }
+
+    /// Attaches read-only buffer probes to each section of the visual branch.
+    /// The probes observe the streaming thread and return immediately; they do
+    /// not modify buffers or flow state.
+    fn install_visual_probes(
+        vqueue: &gst::Element,
+        appsink: &AppSink,
+        visual: &Arc<VisualStreamTelemetry>,
+    ) {
+        let attach = |pad_name: &str, element: &gst::Element, stage: &'static str| {
+            let Some(pad) = element.static_pad(pad_name) else {
+                log::warn!("visual probe: missing pad {pad_name}");
+                return;
+            };
+            let telemetry = Arc::clone(visual);
+            pad.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+                if let Some(buffer) = info.buffer() {
+                    let now = Instant::now();
+                    let pts = buffer.pts().map(|pts| pts.nseconds());
+                    let bytes = buffer.size() as u64;
+                    match stage {
+                        "queue_input" => telemetry.observe_queue_input(now, pts, bytes),
+                        "queue_output" => telemetry.observe_queue_output(now, pts, bytes),
+                        "appsink_sink" => telemetry.observe_appsink_sink(now, pts, bytes),
+                        _ => {}
+                    }
+                }
+                gst::PadProbeReturn::Ok
+            });
+        };
+
+        attach("sink", vqueue, "queue_input");
+        attach("src", vqueue, "queue_output");
+        attach("sink", appsink.upcast_ref(), "appsink_sink");
     }
 
     fn create_audio_sink(kind: AudioSinkKind) -> Result<(gst::Element, String), String> {
@@ -547,6 +639,61 @@ impl GstPipeline {
 
     pub fn emitted_frames(&self) -> u64 {
         self.gst_tap.metrics().emitted_frames
+    }
+
+    /// Diagnostic snapshot for the visual branch. This does not change any
+    /// queue/appsink setting and does not inspect Tauri delivery.
+    pub fn visual_stream_snapshot(&self) -> VisualStreamSnapshot {
+        let queue = VisualQueueConfig {
+            max_size_buffers: self.vqueue.property::<u32>("max-size-buffers"),
+            max_size_bytes: self.vqueue.property::<u32>("max-size-bytes"),
+            max_size_time_ms: self.vqueue.property::<u64>("max-size-time") as f64 / 1_000_000.0,
+            leaky: self.vqueue_leaky.clone(),
+        };
+        let levels = VisualQueueLevels {
+            current_level_buffers: self.vqueue.property::<u32>("current-level-buffers"),
+            current_level_bytes: self.vqueue.property::<u32>("current-level-bytes"),
+            current_level_time_ms: self.vqueue.property::<u64>("current-level-time") as f64
+                / 1_000_000.0,
+        };
+        let stages = self.visual.stages();
+        let tap = self.gst_tap.metrics();
+        VisualStreamSnapshot {
+            queue_leaked_buffers_estimate: stages
+                .queue_input
+                .count
+                .saturating_sub(stages.queue_output.count)
+                .saturating_sub(u64::from(levels.current_level_buffers)),
+            queue_overrun_events: self.visual.queue_overrun_events(),
+            appsink: VisualAppSinkConfig {
+                sync: self.appsink.property::<bool>("sync"),
+                max_buffers: self.appsink.property::<u32>("max-buffers"),
+                leaky_type: "none".to_string(),
+            },
+            queue,
+            queue_levels: levels,
+            vqueue_leaky: self.vqueue_leaky.clone(),
+            stages,
+            tap: VisualTapSnapshot {
+                callbacks: tap.buffers,
+                input_frames: tap.input_frames,
+                blocks: tap.blocks,
+                full_blocks: tap.full_blocks,
+                partial_blocks: tap.partial_blocks,
+                frames_in_blocks: tap.frames_in_blocks,
+                emitted_frames: tap.emitted_frames,
+                dropped_frames: tap.dropped_frames,
+                first_frame_sequence: tap.first_frame_sequence,
+                last_frame_sequence: tap.last_frame_sequence,
+                callback_count: tap.callback_count,
+                callback_mean_ms: if tap.callback_count == 0 {
+                    0.0
+                } else {
+                    tap.callback_total_ms / tap.callback_count as f64
+                },
+                callback_max_ms: tap.callback_max_ms,
+            },
+        }
     }
 
     /// Flushes the tap's partial block so the final frame reaches the emitter

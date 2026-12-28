@@ -1,0 +1,853 @@
+{
+  "capturedAt": "2026-12-28T15:11:50.478Z",
+  "trackPath": "C:\\Users\\Кай\\Documents\\FreePi\\default-workspace\\Kay_Music\\fixtures\\tone-10s.wav",
+  "load": {
+    "running": true,
+    "source": "LIVE",
+    "targetFps": 30,
+    "emittedFrames": 0,
+    "error": null,
+    "positionMs": null,
+    "durationMs": null,
+    "volume": 0.12,
+    "ended": false,
+    "playbackSequence": 1,
+    "loadId": 1,
+    "trackPath": "C:\\Users\\Кай\\Documents\\FreePi\\default-workspace\\Kay_Music\\fixtures\\tone-10s.wav"
+  },
+  "samples": [
+    {
+      "monoMs": 99522.20000000298,
+      "status": {
+        "running": true,
+        "source": "LIVE",
+        "targetFps": 30,
+        "emittedFrames": 1,
+        "error": null,
+        "positionMs": 670,
+        "durationMs": 10000,
+        "volume": 0.12,
+        "ended": false,
+        "playbackSequence": 1,
+        "loadId": 1,
+        "trackPath": "C:\\Users\\Кай\\Documents\\FreePi\\default-workspace\\Kay_Music\\fixtures\\tone-10s.wav"
+      },
+      "diag": {
+        "queue": {
+          "maxSizeBuffers": 16,
+          "maxSizeBytes": 10485760,
+          "maxSizeTimeMs": 1000,
+          "leaky": "downstream"
+        },
+        "queueLevels": {
+          "currentLevelBuffers": 16,
+          "currentLevelBytes": 245760,
+          "currentLevelTimeMs": 640
+        },
+        "queueLeakedBuffersEstimate": 38,
+        "queueOverrunEvents": 38,
+        "appsink": {
+          "sync": true,
+          "maxBuffers": 16,
+          "leakyType": "none"
+        },
+        "vqueueLeaky": "downstream",
+        "stages": {
+          "queueInput": {
+            "stage": "queue_input",
+            "count": 56,
+            "bytes": 860160,
+            "meanIntervalMs": 12.38430181818182,
+            "p95IntervalMs": 40.5965,
+            "maxIntervalMs": 41.2786,
+            "currentRateHz": 80.74738606029979,
+            "recentIntervals": 55,
+            "firstPtsMs": 0,
+            "lastPtsMs": 2200,
+            "ptsRegressions": 0
+          },
+          "queueOutput": {
+            "stage": "queue_output",
+            "count": 2,
+            "bytes": 30720,
+            "meanIntervalMs": 1.1616,
+            "p95IntervalMs": 1.1616,
+            "maxIntervalMs": 1.1616,
+            "currentRateHz": 860.8815426997245,
+            "recentIntervals": 1,
+            "firstPtsMs": 0,
+            "lastPtsMs": 880,
+            "ptsRegressions": 0
+          },
+          "appsinkSink": {
+            "stage": "appsink_sink",
+            "count": 2,
+            "bytes": 30720,
+            "meanIntervalMs": 1.1609,
+            "p95IntervalMs": 1.1609,
+            "maxIntervalMs": 1.1609,
+            "currentRateHz": 861.4006374364717,
+            "recentIntervals": 1,
+            "firstPtsMs": 0,
+            "lastPtsMs": 880,
+            "ptsRegressions": 0
+          }
+        },
+        "tap": {
+          "callbacks": 1,
+          "inputFrames": 1920,
+          "blocks": 1,
+          "fullBlocks": 1,
+          "partialBlocks": 0,
+          "framesInBlocks": 1600,
+          "emittedFrames": 1,
+          "droppedFrames": 0,
+          "firstFrameSequence": 0,
+          "lastFrameSequence": 0
+        }
+      }
+    },
+    {
+      "monoMs": 100569.40000000596,
+      "status": {
+        "running": true,
+        "source": "LIVE",
+        "targetFps": 30,
+        "emittedFrames": 3,
+        "error": null,
+        "positionMs": 1700,
+        "durationMs": 10000,
+        "volume": 0.12,
+        "ended": false,
+        "playbackSequence": 1,
+        "loadId": 1,
+        "trackPath": "C:\\Users\\Кай\\Documents\\FreePi\\default-workspace\\Kay_Music\\fixtures\\tone-10s.wav"
+      },
+      "diag": {
+        "queue": {
+          "maxSizeBuffers": 16,
+          "maxSizeBytes": 10485760,
+          "maxSizeTimeMs": 1000,
+          "leaky": "downstream"
+        },
+        "queueLevels": {
+          "currentLevelBuffers": 16,
+          "currentLevelBytes": 245760,
+          "currentLevelTimeMs": 640
+        },
+        "queueLeakedBuffersEstimate": 63,
+        "queueOverrunEvents": 63,
+        "appsink": {
+          "sync": true,
+          "maxBuffers": 16,
+          "leakyType": "none"
+        },
+        "vqueueLeaky": "downstream",
+        "stages": {
+          "queueInput": {
+            "stage": "queue_input",
+            "count": 82,
+            "bytes": 1259520,
+            "meanIntervalMs": 21.256035802469142,
+            "p95IntervalMs": 40.7864,
+            "maxIntervalMs": 41.7135,
+            "currentRateHz": 47.045460841942976,
+            "recentIntervals": 81,
+            "firstPtsMs": 0,
+            "lastPtsMs": 3240,
+            "ptsRegressions": 0
+          },
+          "queueOutput": {
+            "stage": "queue_output",
+            "count": 3,
+            "bytes": 46080,
+            "meanIntervalMs": 445.63779999999997,
+            "p95IntervalMs": 890.1139999999999,
+            "maxIntervalMs": 890.1139999999999,
+            "currentRateHz": 2.2439748154218515,
+            "recentIntervals": 2,
+            "firstPtsMs": 0,
+            "lastPtsMs": 1800,
+            "ptsRegressions": 0
+          },
+          "appsinkSink": {
+            "stage": "appsink_sink",
+            "count": 3,
+            "bytes": 46080,
+            "meanIntervalMs": 445.6388,
+            "p95IntervalMs": 890.1167,
+            "maxIntervalMs": 890.1167,
+            "currentRateHz": 2.2439697800101785,
+            "recentIntervals": 2,
+            "firstPtsMs": 0,
+            "lastPtsMs": 1800,
+            "ptsRegressions": 0
+          }
+        },
+        "tap": {
+          "callbacks": 2,
+          "inputFrames": 3840,
+          "blocks": 3,
+          "fullBlocks": 2,
+          "partialBlocks": 1,
+          "framesInBlocks": 3520,
+          "emittedFrames": 3,
+          "droppedFrames": 0,
+          "firstFrameSequence": 0,
+          "lastFrameSequence": 2
+        }
+      }
+    },
+    {
+      "monoMs": 101595,
+      "status": {
+        "running": true,
+        "source": "LIVE",
+        "targetFps": 30,
+        "emittedFrames": 7,
+        "error": null,
+        "positionMs": 2750,
+        "durationMs": 10000,
+        "volume": 0.12,
+        "ended": false,
+        "playbackSequence": 1,
+        "loadId": 1,
+        "trackPath": "C:\\Users\\Кай\\Documents\\FreePi\\default-workspace\\Kay_Music\\fixtures\\tone-10s.wav"
+      },
+      "diag": {
+        "queue": {
+          "maxSizeBuffers": 16,
+          "maxSizeBytes": 10485760,
+          "maxSizeTimeMs": 1000,
+          "leaky": "downstream"
+        },
+        "queueLevels": {
+          "currentLevelBuffers": 16,
+          "currentLevelBytes": 245760,
+          "currentLevelTimeMs": 640
+        },
+        "queueLeakedBuffersEstimate": 87,
+        "queueOverrunEvents": 87,
+        "appsink": {
+          "sync": true,
+          "maxBuffers": 16,
+          "leakyType": "none"
+        },
+        "vqueueLeaky": "downstream",
+        "stages": {
+          "queueInput": {
+            "stage": "queue_input",
+            "count": 108,
+            "bytes": 1658880,
+            "meanIntervalMs": 25.81616448598132,
+            "p95IntervalMs": 40.995,
+            "maxIntervalMs": 45.2534,
+            "currentRateHz": 38.73542100117233,
+            "recentIntervals": 107,
+            "firstPtsMs": 0,
+            "lastPtsMs": 4280,
+            "ptsRegressions": 0
+          },
+          "queueOutput": {
+            "stage": "queue_output",
+            "count": 5,
+            "bytes": 76800,
+            "meanIntervalMs": 680.54485,
+            "p95IntervalMs": 915.7089000000001,
+            "maxIntervalMs": 915.7089000000001,
+            "currentRateHz": 1.4694108698346626,
+            "recentIntervals": 4,
+            "firstPtsMs": 0,
+            "lastPtsMs": 3640,
+            "ptsRegressions": 0
+          },
+          "appsinkSink": {
+            "stage": "appsink_sink",
+            "count": 5,
+            "bytes": 76800,
+            "meanIntervalMs": 680.54515,
+            "p95IntervalMs": 915.7085000000001,
+            "maxIntervalMs": 915.7085000000001,
+            "currentRateHz": 1.4694102220844567,
+            "recentIntervals": 4,
+            "firstPtsMs": 0,
+            "lastPtsMs": 3640,
+            "ptsRegressions": 0
+          }
+        },
+        "tap": {
+          "callbacks": 4,
+          "inputFrames": 7680,
+          "blocks": 7,
+          "fullBlocks": 4,
+          "partialBlocks": 3,
+          "framesInBlocks": 7360,
+          "emittedFrames": 7,
+          "droppedFrames": 0,
+          "firstFrameSequence": 0,
+          "lastFrameSequence": 6
+        }
+      }
+    },
+    {
+      "monoMs": 102605.80000001192,
+      "status": {
+        "running": true,
+        "source": "LIVE",
+        "targetFps": 30,
+        "emittedFrames": 9,
+        "error": null,
+        "positionMs": 3770,
+        "durationMs": 10000,
+        "volume": 0.12,
+        "ended": false,
+        "playbackSequence": 1,
+        "loadId": 1,
+        "trackPath": "C:\\Users\\Кай\\Documents\\FreePi\\default-workspace\\Kay_Music\\fixtures\\tone-10s.wav"
+      },
+      "diag": {
+        "queue": {
+          "maxSizeBuffers": 16,
+          "maxSizeBytes": 10485760,
+          "maxSizeTimeMs": 1000,
+          "leaky": "downstream"
+        },
+        "queueLevels": {
+          "currentLevelBuffers": 16,
+          "currentLevelBytes": 245760,
+          "currentLevelTimeMs": 640
+        },
+        "queueLeakedBuffersEstimate": 111,
+        "queueOverrunEvents": 111,
+        "appsink": {
+          "sync": true,
+          "maxBuffers": 16,
+          "leakyType": "none"
+        },
+        "vqueueLeaky": "downstream",
+        "stages": {
+          "queueInput": {
+            "stage": "queue_input",
+            "count": 133,
+            "bytes": 2042880,
+            "meanIntervalMs": 28.503637878787885,
+            "p95IntervalMs": 40.995,
+            "maxIntervalMs": 45.2534,
+            "currentRateHz": 34.021532227746924,
+            "recentIntervals": 128,
+            "firstPtsMs": 0,
+            "lastPtsMs": 5280,
+            "ptsRegressions": 0
+          },
+          "queueOutput": {
+            "stage": "queue_output",
+            "count": 6,
+            "bytes": 92160,
+            "meanIntervalMs": 727.25152,
+            "p95IntervalMs": 915.7089000000001,
+            "maxIntervalMs": 915.7089000000001,
+            "currentRateHz": 1.3750400961692042,
+            "recentIntervals": 5,
+            "firstPtsMs": 0,
+            "lastPtsMs": 4520,
+            "ptsRegressions": 0
+          },
+          "appsinkSink": {
+            "stage": "appsink_sink",
+            "count": 6,
+            "bytes": 92160,
+            "meanIntervalMs": 727.25228,
+            "p95IntervalMs": 915.7085000000001,
+            "maxIntervalMs": 915.7085000000001,
+            "currentRateHz": 1.3750386592119037,
+            "recentIntervals": 5,
+            "firstPtsMs": 0,
+            "lastPtsMs": 4520,
+            "ptsRegressions": 0
+          }
+        },
+        "tap": {
+          "callbacks": 5,
+          "inputFrames": 9600,
+          "blocks": 9,
+          "fullBlocks": 5,
+          "partialBlocks": 4,
+          "framesInBlocks": 9280,
+          "emittedFrames": 9,
+          "droppedFrames": 0,
+          "firstFrameSequence": 0,
+          "lastFrameSequence": 8
+        }
+      }
+    },
+    {
+      "monoMs": 103622.20000000298,
+      "status": {
+        "running": true,
+        "source": "LIVE",
+        "targetFps": 30,
+        "emittedFrames": 11,
+        "error": null,
+        "positionMs": 4780,
+        "durationMs": 10000,
+        "volume": 0.12,
+        "ended": false,
+        "playbackSequence": 1,
+        "loadId": 1,
+        "trackPath": "C:\\Users\\Кай\\Documents\\FreePi\\default-workspace\\Kay_Music\\fixtures\\tone-10s.wav"
+      },
+      "diag": {
+        "queue": {
+          "maxSizeBuffers": 16,
+          "maxSizeBytes": 10485760,
+          "maxSizeTimeMs": 1000,
+          "leaky": "downstream"
+        },
+        "queueLevels": {
+          "currentLevelBuffers": 16,
+          "currentLevelBytes": 245760,
+          "currentLevelTimeMs": 640
+        },
+        "queueLeakedBuffersEstimate": 135,
+        "queueOverrunEvents": 135,
+        "appsink": {
+          "sync": true,
+          "maxBuffers": 16,
+          "leakyType": "none"
+        },
+        "vqueueLeaky": "downstream",
+        "stages": {
+          "queueInput": {
+            "stage": "queue_input",
+            "count": 158,
+            "bytes": 2426880,
+            "meanIntervalMs": 30.328382802547782,
+            "p95IntervalMs": 41.0984,
+            "maxIntervalMs": 45.2534,
+            "currentRateHz": 26.88606479718055,
+            "recentIntervals": 128,
+            "firstPtsMs": 0,
+            "lastPtsMs": 6280,
+            "ptsRegressions": 0
+          },
+          "queueOutput": {
+            "stage": "queue_output",
+            "count": 7,
+            "bytes": 107520,
+            "meanIntervalMs": 751.284,
+            "p95IntervalMs": 915.7089000000001,
+            "maxIntervalMs": 915.7089000000001,
+            "currentRateHz": 1.331054567913066,
+            "recentIntervals": 6,
+            "firstPtsMs": 0,
+            "lastPtsMs": 5400,
+            "ptsRegressions": 0
+          },
+          "appsinkSink": {
+            "stage": "appsink_sink",
+            "count": 7,
+            "bytes": 107520,
+            "meanIntervalMs": 751.2929666666668,
+            "p95IntervalMs": 915.7085000000001,
+            "maxIntervalMs": 915.7085000000001,
+            "currentRateHz": 1.3310386818031792,
+            "recentIntervals": 6,
+            "firstPtsMs": 0,
+            "lastPtsMs": 5400,
+            "ptsRegressions": 0
+          }
+        },
+        "tap": {
+          "callbacks": 6,
+          "inputFrames": 11520,
+          "blocks": 11,
+          "fullBlocks": 6,
+          "partialBlocks": 5,
+          "framesInBlocks": 11200,
+          "emittedFrames": 11,
+          "droppedFrames": 0,
+          "firstFrameSequence": 0,
+          "lastFrameSequence": 10
+        }
+      }
+    },
+    {
+      "monoMs": 104640.10000000894,
+      "status": {
+        "running": true,
+        "source": "LIVE",
+        "targetFps": 30,
+        "emittedFrames": 13,
+        "error": null,
+        "positionMs": 5790,
+        "durationMs": 10000,
+        "volume": 0.12,
+        "ended": false,
+        "playbackSequence": 1,
+        "loadId": 1,
+        "trackPath": "C:\\Users\\Кай\\Documents\\FreePi\\default-workspace\\Kay_Music\\fixtures\\tone-10s.wav"
+      },
+      "diag": {
+        "queue": {
+          "maxSizeBuffers": 16,
+          "maxSizeBytes": 10485760,
+          "maxSizeTimeMs": 1000,
+          "leaky": "downstream"
+        },
+        "queueLevels": {
+          "currentLevelBuffers": 16,
+          "currentLevelBytes": 245760,
+          "currentLevelTimeMs": 640
+        },
+        "queueLeakedBuffersEstimate": 160,
+        "queueOverrunEvents": 160,
+        "appsink": {
+          "sync": true,
+          "maxBuffers": 16,
+          "leakyType": "none"
+        },
+        "vqueueLeaky": "downstream",
+        "stages": {
+          "queueInput": {
+            "stage": "queue_input",
+            "count": 184,
+            "bytes": 2826240,
+            "meanIntervalMs": 31.704166120218595,
+            "p95IntervalMs": 41.1283,
+            "maxIntervalMs": 45.2534,
+            "currentRateHz": 24.99645655699823,
+            "recentIntervals": 128,
+            "firstPtsMs": 0,
+            "lastPtsMs": 7320,
+            "ptsRegressions": 0
+          },
+          "queueOutput": {
+            "stage": "queue_output",
+            "count": 8,
+            "bytes": 122880,
+            "meanIntervalMs": 769.9116714285714,
+            "p95IntervalMs": 915.7089000000001,
+            "maxIntervalMs": 915.7089000000001,
+            "currentRateHz": 1.2988502929751664,
+            "recentIntervals": 7,
+            "firstPtsMs": 0,
+            "lastPtsMs": 6280,
+            "ptsRegressions": 0
+          },
+          "appsinkSink": {
+            "stage": "appsink_sink",
+            "count": 8,
+            "bytes": 122880,
+            "meanIntervalMs": 769.9121285714285,
+            "p95IntervalMs": 915.7085000000001,
+            "maxIntervalMs": 915.7085000000001,
+            "currentRateHz": 1.2988495217701004,
+            "recentIntervals": 7,
+            "firstPtsMs": 0,
+            "lastPtsMs": 6280,
+            "ptsRegressions": 0
+          }
+        },
+        "tap": {
+          "callbacks": 7,
+          "inputFrames": 13440,
+          "blocks": 13,
+          "fullBlocks": 7,
+          "partialBlocks": 6,
+          "framesInBlocks": 13120,
+          "emittedFrames": 13,
+          "droppedFrames": 0,
+          "firstFrameSequence": 0,
+          "lastFrameSequence": 12
+        }
+      }
+    },
+    {
+      "monoMs": 105661.60000000894,
+      "status": {
+        "running": true,
+        "source": "LIVE",
+        "targetFps": 30,
+        "emittedFrames": 15,
+        "error": null,
+        "positionMs": 6810,
+        "durationMs": 10000,
+        "volume": 0.12,
+        "ended": false,
+        "playbackSequence": 1,
+        "loadId": 1,
+        "trackPath": "C:\\Users\\Кай\\Documents\\FreePi\\default-workspace\\Kay_Music\\fixtures\\tone-10s.wav"
+      },
+      "diag": {
+        "queue": {
+          "maxSizeBuffers": 16,
+          "maxSizeBytes": 10485760,
+          "maxSizeTimeMs": 1000,
+          "leaky": "downstream"
+        },
+        "queueLevels": {
+          "currentLevelBuffers": 16,
+          "currentLevelBytes": 245760,
+          "currentLevelTimeMs": 640
+        },
+        "queueLeakedBuffersEstimate": 184,
+        "queueOverrunEvents": 184,
+        "appsink": {
+          "sync": true,
+          "maxBuffers": 16,
+          "leakyType": "none"
+        },
+        "vqueueLeaky": "downstream",
+        "stages": {
+          "queueInput": {
+            "stage": "queue_input",
+            "count": 209,
+            "bytes": 3210240,
+            "meanIntervalMs": 32.70185480769232,
+            "p95IntervalMs": 41.05459999999999,
+            "maxIntervalMs": 45.2534,
+            "currentRateHz": 25.000446297029605,
+            "recentIntervals": 128,
+            "firstPtsMs": 0,
+            "lastPtsMs": 8320,
+            "ptsRegressions": 0
+          },
+          "queueOutput": {
+            "stage": "queue_output",
+            "count": 9,
+            "bytes": 138240,
+            "meanIntervalMs": 783.9508875,
+            "p95IntervalMs": 915.7089000000001,
+            "maxIntervalMs": 915.7089000000001,
+            "currentRateHz": 1.2755901115042745,
+            "recentIntervals": 8,
+            "firstPtsMs": 0,
+            "lastPtsMs": 7160,
+            "ptsRegressions": 0
+          },
+          "appsinkSink": {
+            "stage": "appsink_sink",
+            "count": 9,
+            "bytes": 138240,
+            "meanIntervalMs": 783.951425,
+            "p95IntervalMs": 915.7085000000001,
+            "maxIntervalMs": 915.7085000000001,
+            "currentRateHz": 1.275589236922428,
+            "recentIntervals": 8,
+            "firstPtsMs": 0,
+            "lastPtsMs": 7160,
+            "ptsRegressions": 0
+          }
+        },
+        "tap": {
+          "callbacks": 8,
+          "inputFrames": 15360,
+          "blocks": 15,
+          "fullBlocks": 8,
+          "partialBlocks": 7,
+          "framesInBlocks": 15040,
+          "emittedFrames": 15,
+          "droppedFrames": 0,
+          "firstFrameSequence": 0,
+          "lastFrameSequence": 14
+        }
+      }
+    },
+    {
+      "monoMs": 106682.60000000894,
+      "status": {
+        "running": true,
+        "source": "LIVE",
+        "targetFps": 30,
+        "emittedFrames": 17,
+        "error": null,
+        "positionMs": 7830,
+        "durationMs": 10000,
+        "volume": 0.12,
+        "ended": false,
+        "playbackSequence": 1,
+        "loadId": 1,
+        "trackPath": "C:\\Users\\Кай\\Documents\\FreePi\\default-workspace\\Kay_Music\\fixtures\\tone-10s.wav"
+      },
+      "diag": {
+        "queue": {
+          "maxSizeBuffers": 16,
+          "maxSizeBytes": 10485760,
+          "maxSizeTimeMs": 1000,
+          "leaky": "downstream"
+        },
+        "queueLevels": {
+          "currentLevelBuffers": 16,
+          "currentLevelBytes": 245760,
+          "currentLevelTimeMs": 640
+        },
+        "queueLeakedBuffersEstimate": 209,
+        "queueOverrunEvents": 209,
+        "appsink": {
+          "sync": true,
+          "maxBuffers": 16,
+          "leakyType": "none"
+        },
+        "vqueueLeaky": "downstream",
+        "stages": {
+          "queueInput": {
+            "stage": "queue_input",
+            "count": 235,
+            "bytes": 3609600,
+            "meanIntervalMs": 33.51055427350428,
+            "p95IntervalMs": 40.9568,
+            "maxIntervalMs": 45.2534,
+            "currentRateHz": 25.00159043320393,
+            "recentIntervals": 128,
+            "firstPtsMs": 0,
+            "lastPtsMs": 9360,
+            "ptsRegressions": 0
+          },
+          "queueOutput": {
+            "stage": "queue_output",
+            "count": 10,
+            "bytes": 153600,
+            "meanIntervalMs": 795.2202444444445,
+            "p95IntervalMs": 915.7089000000001,
+            "maxIntervalMs": 915.7089000000001,
+            "currentRateHz": 1.2575132574732406,
+            "recentIntervals": 9,
+            "firstPtsMs": 0,
+            "lastPtsMs": 8040,
+            "ptsRegressions": 0
+          },
+          "appsinkSink": {
+            "stage": "appsink_sink",
+            "count": 10,
+            "bytes": 153600,
+            "meanIntervalMs": 795.2208777777778,
+            "p95IntervalMs": 915.7085000000001,
+            "maxIntervalMs": 915.7085000000001,
+            "currentRateHz": 1.2575122559589629,
+            "recentIntervals": 9,
+            "firstPtsMs": 0,
+            "lastPtsMs": 8040,
+            "ptsRegressions": 0
+          }
+        },
+        "tap": {
+          "callbacks": 9,
+          "inputFrames": 17280,
+          "blocks": 17,
+          "fullBlocks": 9,
+          "partialBlocks": 8,
+          "framesInBlocks": 16960,
+          "emittedFrames": 17,
+          "droppedFrames": 0,
+          "firstFrameSequence": 0,
+          "lastFrameSequence": 16
+        }
+      }
+    },
+    {
+      "monoMs": 107707.5,
+      "status": {
+        "running": true,
+        "source": "LIVE",
+        "targetFps": 30,
+        "emittedFrames": 19,
+        "error": null,
+        "positionMs": 8860,
+        "durationMs": 10000,
+        "volume": 0.12,
+        "ended": false,
+        "playbackSequence": 1,
+        "loadId": 1,
+        "trackPath": "C:\\Users\\Кай\\Documents\\FreePi\\default-workspace\\Kay_Music\\fixtures\\tone-10s.wav"
+      },
+      "diag": {
+        "queue": {
+          "maxSizeBuffers": 16,
+          "maxSizeBytes": 10485760,
+          "maxSizeTimeMs": 1000,
+          "leaky": "downstream"
+        },
+        "queueLevels": {
+          "currentLevelBuffers": 16,
+          "currentLevelBytes": 245760,
+          "currentLevelTimeMs": 640
+        },
+        "queueLeakedBuffersEstimate": 223,
+        "queueOverrunEvents": 223,
+        "appsink": {
+          "sync": true,
+          "maxBuffers": 16,
+          "leakyType": "none"
+        },
+        "vqueueLeaky": "downstream",
+        "stages": {
+          "queueInput": {
+            "stage": "queue_input",
+            "count": 250,
+            "bytes": 3840000,
+            "meanIntervalMs": 33.90301445783133,
+            "p95IntervalMs": 41.05459999999999,
+            "maxIntervalMs": 45.2534,
+            "currentRateHz": 24.99836924700615,
+            "recentIntervals": 128,
+            "firstPtsMs": 0,
+            "lastPtsMs": 9960,
+            "ptsRegressions": 0
+          },
+          "queueOutput": {
+            "stage": "queue_output",
+            "count": 11,
+            "bytes": 168960,
+            "meanIntervalMs": 803.88275,
+            "p95IntervalMs": 915.7089000000001,
+            "maxIntervalMs": 915.7089000000001,
+            "currentRateHz": 1.243962505726115,
+            "recentIntervals": 10,
+            "firstPtsMs": 0,
+            "lastPtsMs": 8920,
+            "ptsRegressions": 0
+          },
+          "appsinkSink": {
+            "stage": "appsink_sink",
+            "count": 11,
+            "bytes": 168960,
+            "meanIntervalMs": 803.88292,
+            "p95IntervalMs": 915.7085000000001,
+            "maxIntervalMs": 915.7085000000001,
+            "currentRateHz": 1.243962242660909,
+            "recentIntervals": 10,
+            "firstPtsMs": 0,
+            "lastPtsMs": 8920,
+            "ptsRegressions": 0
+          }
+        },
+        "tap": {
+          "callbacks": 10,
+          "inputFrames": 19200,
+          "blocks": 19,
+          "fullBlocks": 10,
+          "partialBlocks": 9,
+          "framesInBlocks": 18880,
+          "emittedFrames": 19,
+          "droppedFrames": 0,
+          "firstFrameSequence": 0,
+          "lastFrameSequence": 18
+        }
+      }
+    }
+  ],
+  "paused": {
+    "running": false,
+    "source": "LIVE",
+    "targetFps": 30,
+    "emittedFrames": 19,
+    "error": null,
+    "positionMs": 8900,
+    "durationMs": 10000,
+    "volume": 0.12,
+    "ended": false,
+    "playbackSequence": 1,
+    "loadId": 1,
+    "trackPath": "C:\\Users\\Кай\\Documents\\FreePi\\default-workspace\\Kay_Music\\fixtures\\tone-10s.wav"
+  }
+}

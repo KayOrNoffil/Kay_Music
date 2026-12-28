@@ -508,6 +508,49 @@
   padding: 0 6.5vw 158px;
 }
 
+/* ---------- KINETIC V2.0 reference stage ---------- */
+
+/* V2 is isolated in an iframe and owns its own single animation loop. The V1
+   canvas is paused and hidden while V2 is selected, so the two visualizers can
+   never paint over each other or run two loops at once. */
+.app[data-kinetic-engine="v2"] .visual-canvas {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.kinetic-v2-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.kinetic-v2-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
+.kinetic-v2-empty {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  max-width: min(520px, 70vw);
+  margin: 0;
+  transform: translate(-50%, -50%);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  letter-spacing: 0.06em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
 .error-banner {
   position: fixed;
   bottom: 136px;

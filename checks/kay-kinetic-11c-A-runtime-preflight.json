@@ -1,0 +1,35 @@
+﻿{
+  "capturedAt": "2026-12-28T16:59:12.970Z",
+  "load": {
+    "running": true,
+    "source": "LIVE",
+    "targetFps": 30,
+    "emittedFrames": 0,
+    "error": null,
+    "positionMs": null,
+    "durationMs": null,
+    "volume": 1,
+    "ended": false,
+    "playbackSequence": 1,
+    "loadId": 1,
+    "trackPath": "./fixtures/tone-10s.wav"
+  },
+  "queue": {
+    "maxSizeBuffers": 200,
+    "maxSizeBytes": 10485760,
+    "maxSizeTimeMs": 1000,
+    "leaky": "downstream"
+  },
+  "appsink": {
+    "sync": true,
+    "maxBuffers": 16,
+    "leakyType": "none"
+  },
+  "vqueueLeaky": "downstream",
+  "status": {
+    "running": true,
+    "error": null,
+    "source": "LIVE",
+    "targetFps": 30
+  }
+}

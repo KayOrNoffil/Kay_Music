@@ -1,0 +1,625 @@
+{
+  "generatedAt": "2026-12-28T16:39:31.010Z",
+  "runs": [
+    {
+      "name": "A-wav",
+      "label": "A",
+      "source": "local WAV (90 s fixture)",
+      "mode": "sustained+controls",
+      "queue": {
+        "maxSizeBuffers": 16,
+        "maxSizeBytes": 10485760,
+        "maxSizeTimeMs": 1000,
+        "leaky": "downstream"
+      },
+      "queueOverrunStart": 213,
+      "queueOverrunEnd": 1516,
+      "queueOverrunDelta": 1303,
+      "queueOverrunDeltaPerSecond": 23.885379508066197,
+      "queueInput": {
+        "count": 1604,
+        "currentRateHz": 25.003993801978762,
+        "meanIntervalMs": 39.054022395508476,
+        "p95IntervalMs": 41.2302,
+        "firstPtsMs": 0,
+        "lastPtsMs": 64120,
+        "ptsRegressions": 0
+      },
+      "queueOutput": {
+        "count": 72,
+        "currentRateHz": 1.1444267732234805,
+        "meanIntervalMs": 873.7999000000001,
+        "p95IntervalMs": 914.388,
+        "firstPtsMs": 0,
+        "lastPtsMs": 62920,
+        "ptsRegressions": 0
+      },
+      "appsink": {
+        "count": 72,
+        "currentRateHz": 1.1444267603108207,
+        "meanIntervalMs": 873.799909859155,
+        "p95IntervalMs": 914.3856000000001,
+        "sync": true,
+        "maxBuffers": 16,
+        "leakyType": "none"
+      },
+      "tap": {
+        "callbacks": 71,
+        "callbackMeanMs": 0.5079563380281691,
+        "callbackMaxMs": 0.6712,
+        "blocks": 141,
+        "fullBlocks": 71,
+        "partialBlocks": 70,
+        "emittedFrames": 141,
+        "droppedFrames": 0,
+        "steadyTapEmitRateHz": 2.236390099757541
+      },
+      "audioFrame": {
+        "countEnd": 141,
+        "countStartOfSteadyWindow": 19,
+        "steadyCountDelta": 122,
+        "steadyWindowSeconds": 54.55220000000298,
+        "steadyRateHz": 2.236390099757541,
+        "lastTimestampMs": 62040
+      },
+      "queueLevel": {
+        "buffersEnd": 16,
+        "timeMsEnd": 640,
+        "buffersOverSteadyWindow": {
+          "min": 15,
+          "mean": 15.981818181818182,
+          "p95": 16,
+          "max": 16
+        },
+        "timeMsOverSteadyWindow": {
+          "min": 600,
+          "mean": 639.2727272727273,
+          "p95": 640,
+          "max": 640
+        }
+      },
+      "timelineLagMsOverSteadyWindow": {
+        "min": 0,
+        "mean": 403.8181818181818,
+        "p95": 820,
+        "max": 840
+      },
+      "lastFrameAgeMsOverSteadyWindow": {
+        "min": 3,
+        "mean": 414.3236363627694,
+        "p95": 826.1000000089407,
+        "max": 858.3000000119209
+      },
+      "jsHeapBytesOverSteadyWindow": {
+        "min": 28704263,
+        "mean": 29198096.545454547,
+        "p95": 29592915,
+        "max": 29664826
+      },
+      "memory": {
+        "samples": 80,
+        "workingSetBytes": {
+          "min": 55275520,
+          "mean": 56085350.4,
+          "p95": 56229888,
+          "max": 56332288
+        },
+        "privateBytes": {
+          "min": 19226624,
+          "mean": 20288460.8,
+          "p95": 20443136,
+          "max": 20443136
+        },
+        "workingSetStartBytes": 55275520,
+        "workingSetEndBytes": 55324672,
+        "privateStartBytes": 19226624,
+        "privateEndBytes": 19447808
+      },
+      "pause": {
+        "running": false,
+        "framesBefore": 141,
+        "framesAfter": 141,
+        "framesDelta": 0
+      },
+      "resume": {
+        "running": true,
+        "framesDelta": 10,
+        "seconds": 4.0491000000089405,
+        "rateHz": 2.46968462126841
+      },
+      "seek": {
+        "targetMs": 22500,
+        "positionsMs": [
+          23490,
+          24520,
+          25520,
+          26530,
+          27550
+        ],
+        "firstPositionMs": 23490,
+        "lastPositionMs": 27550,
+        "audioFrameCountDelta": 8
+      },
+      "stop": {
+        "running": false,
+        "ended": false,
+        "error": null
+      },
+      "error": null,
+      "durationMs": 90000
+    },
+    {
+      "name": "A-vk",
+      "label": "A",
+      "source": "VK track 446806099:456246192",
+      "mode": "sustained+controls",
+      "queue": {
+        "maxSizeBuffers": 16,
+        "maxSizeBytes": 10485760,
+        "maxSizeTimeMs": 1000,
+        "leaky": "downstream"
+      },
+      "queueOverrunStart": 335,
+      "queueOverrunEnd": 2376,
+      "queueOverrunDelta": 2041,
+      "queueOverrunDeltaPerSecond": 37.38177395839386,
+      "queueInput": {
+        "count": 2450,
+        "currentRateHz": 38.32406469820697,
+        "meanIntervalMs": 25.497828338097143,
+        "p95IntervalMs": 30.6344,
+        "firstPtsMs": 0,
+        "lastPtsMs": 63973.145833,
+        "ptsRegressions": 0
+      },
+      "queueOutput": {
+        "count": 58,
+        "currentRateHz": 0.9218184132872265,
+        "meanIntervalMs": 1084.812350877193,
+        "p95IntervalMs": 1134.563,
+        "firstPtsMs": 0,
+        "lastPtsMs": 62954.354167,
+        "ptsRegressions": 0
+      },
+      "appsink": {
+        "count": 58,
+        "currentRateHz": 0.9218184505569293,
+        "meanIntervalMs": 1084.8123070175436,
+        "p95IntervalMs": 1134.5698,
+        "sync": true,
+        "maxBuffers": 16,
+        "leakyType": "none"
+      },
+      "tap": {
+        "callbacks": 57,
+        "callbackMeanMs": 0.3961070175438595,
+        "callbackMaxMs": 1.9719,
+        "blocks": 56,
+        "fullBlocks": 1,
+        "partialBlocks": 55,
+        "emittedFrames": 56,
+        "droppedFrames": 0,
+        "steadyTapEmitRateHz": 0.8974556217350803
+      },
+      "audioFrame": {
+        "countEnd": 56,
+        "countStartOfSteadyWindow": 7,
+        "steadyCountDelta": 49,
+        "steadyWindowSeconds": 54.59880000001192,
+        "steadyRateHz": 0.8974556217350803,
+        "lastTimestampMs": 60707
+      },
+      "queueLevel": {
+        "buffersEnd": 16,
+        "timeMsEnd": 417.958333,
+        "buffersOverSteadyWindow": {
+          "min": 16,
+          "mean": 16,
+          "p95": 16,
+          "max": 16
+        },
+        "timeMsOverSteadyWindow": {
+          "min": 417.958333,
+          "mean": 417.95946969090886,
+          "p95": 417.979166,
+          "max": 417.979167
+        }
+      },
+      "timelineLagMsOverSteadyWindow": {
+        "min": 1164,
+        "mean": 1708.2727272727273,
+        "p95": 2194,
+        "max": 2196
+      },
+      "lastFrameAgeMsOverSteadyWindow": {
+        "min": 48.70000000298023,
+        "mean": 597.6090909090909,
+        "p95": 1087.5,
+        "max": 1095.0999999940395
+      },
+      "jsHeapBytesOverSteadyWindow": {
+        "min": 28909914,
+        "mean": 29404433.454545453,
+        "p95": 29837005,
+        "max": 29875982
+      },
+      "memory": {
+        "samples": 84,
+        "workingSetBytes": {
+          "min": 55267328,
+          "mean": 78991652.57142857,
+          "p95": 81551360,
+          "max": 81551360
+        },
+        "privateBytes": {
+          "min": 19349504,
+          "mean": 33310671.23809524,
+          "p95": 35282944,
+          "max": 35344384
+        },
+        "workingSetStartBytes": 55324672,
+        "workingSetEndBytes": 72323072,
+        "privateStartBytes": 19447808,
+        "privateEndBytes": 26996736
+      },
+      "pause": {
+        "running": false,
+        "framesBefore": 56,
+        "framesAfter": 56,
+        "framesDelta": 0
+      },
+      "resume": {
+        "running": true,
+        "framesDelta": 4,
+        "seconds": 4.035400000005961,
+        "rateHz": 0.9912276354250116
+      },
+      "seek": {
+        "targetMs": 30000,
+        "positionsMs": [
+          30760,
+          31770,
+          32770,
+          33780,
+          34790
+        ],
+        "firstPositionMs": 30760,
+        "lastPositionMs": 34790,
+        "audioFrameCountDelta": 3
+      },
+      "stop": {
+        "running": false,
+        "ended": false,
+        "error": null
+      },
+      "error": null,
+      "durationMs": 328437
+    },
+    {
+      "name": "B-wav",
+      "label": "B",
+      "source": "local WAV (90 s fixture)",
+      "mode": "sustained+controls",
+      "queue": {
+        "maxSizeBuffers": 200,
+        "maxSizeBytes": 10485760,
+        "maxSizeTimeMs": 1000,
+        "leaky": "downstream"
+      },
+      "queueOverrunStart": 198,
+      "queueOverrunEnd": 1459,
+      "queueOverrunDelta": 1261,
+      "queueOverrunDeltaPerSecond": 23.09117810787469,
+      "queueInput": {
+        "count": 1605,
+        "currentRateHz": 25.003922001906194,
+        "meanIntervalMs": 39.05274039900251,
+        "p95IntervalMs": 40.904700000000005,
+        "firstPtsMs": 0,
+        "lastPtsMs": 64160,
+        "ptsRegressions": 0
+      },
+      "queueOutput": {
+        "count": 121,
+        "currentRateHz": 1.9308048363822867,
+        "meanIntervalMs": 517.9187358333334,
+        "p95IntervalMs": 542.2533999999999,
+        "firstPtsMs": 0,
+        "lastPtsMs": 62680,
+        "ptsRegressions": 0
+      },
+      "appsink": {
+        "count": 121,
+        "currentRateHz": 1.9308047556087984,
+        "meanIntervalMs": 517.9187575,
+        "p95IntervalMs": 542.2538,
+        "sync": true,
+        "maxBuffers": 16,
+        "leakyType": "none"
+      },
+      "tap": {
+        "callbacks": 120,
+        "callbackMeanMs": 0.5885033333333334,
+        "callbackMaxMs": 2.3516,
+        "blocks": 239,
+        "fullBlocks": 120,
+        "partialBlocks": 119,
+        "emittedFrames": 239,
+        "droppedFrames": 0,
+        "steadyTapEmitRateHz": 3.8088541208865467
+      },
+      "audioFrame": {
+        "countEnd": 239,
+        "countStartOfSteadyWindow": 31,
+        "steadyCountDelta": 208,
+        "steadyWindowSeconds": 54.60960000000894,
+        "steadyRateHz": 3.8088541208865467,
+        "lastTimestampMs": 62160
+      },
+      "queueLevel": {
+        "buffersEnd": 25,
+        "timeMsEnd": 1000,
+        "buffersOverSteadyWindow": {
+          "min": 24,
+          "mean": 24.945454545454545,
+          "p95": 25,
+          "max": 25
+        },
+        "timeMsOverSteadyWindow": {
+          "min": 960,
+          "mean": 997.8181818181819,
+          "p95": 1000,
+          "max": 1000
+        }
+      },
+      "timelineLagMsOverSteadyWindow": {
+        "min": -10,
+        "mean": 218.1818181818182,
+        "p95": 480,
+        "max": 500
+      },
+      "lastFrameAgeMsOverSteadyWindow": {
+        "min": 3.2999999970197678,
+        "mean": 234.42363636331126,
+        "p95": 484.90000000596046,
+        "max": 518.6000000089407
+      },
+      "jsHeapBytesOverSteadyWindow": {
+        "min": 28535870,
+        "mean": 29127600.472727273,
+        "p95": 29609855,
+        "max": 29710764
+      },
+      "memory": {
+        "samples": 82,
+        "workingSetBytes": {
+          "min": 55353344,
+          "mean": 55953807.6097561,
+          "p95": 56147968,
+          "max": 56250368
+        },
+        "privateBytes": {
+          "min": 19464192,
+          "mean": 20091479.414634146,
+          "p95": 20254720,
+          "max": 20389888
+        },
+        "workingSetStartBytes": 55398400,
+        "workingSetEndBytes": 56045568,
+        "privateStartBytes": 19513344,
+        "privateEndBytes": 20058112
+      },
+      "pause": {
+        "running": false,
+        "framesBefore": 239,
+        "framesAfter": 239,
+        "framesDelta": 0
+      },
+      "resume": {
+        "running": true,
+        "framesDelta": 16,
+        "seconds": 4.0475,
+        "rateHz": 3.9530574428659664
+      },
+      "seek": {
+        "targetMs": 22500,
+        "positionsMs": [
+          23490,
+          24520,
+          25530,
+          26550,
+          27560
+        ],
+        "firstPositionMs": 23490,
+        "lastPositionMs": 27560,
+        "audioFrameCountDelta": 16
+      },
+      "stop": {
+        "running": false,
+        "ended": false,
+        "error": null
+      },
+      "error": null,
+      "durationMs": 90000
+    },
+    {
+      "name": "B-vk",
+      "label": "B",
+      "source": "VK track 446806099:456246192",
+      "mode": "sustained+controls",
+      "queue": {
+        "maxSizeBuffers": 200,
+        "maxSizeBytes": 10485760,
+        "maxSizeTimeMs": 1000,
+        "leaky": "downstream"
+      },
+      "queueOverrunStart": 304,
+      "queueOverrunEnd": 2291,
+      "queueOverrunDelta": 1987,
+      "queueOverrunDeltaPerSecond": 36.36936041541576,
+      "queueInput": {
+        "count": 2452,
+        "currentRateHz": 38.31288836884465,
+        "meanIntervalMs": 25.497531619747065,
+        "p95IntervalMs": 30.6175,
+        "firstPtsMs": 0,
+        "lastPtsMs": 64025.375,
+        "ptsRegressions": 0
+      },
+      "queueOutput": {
+        "count": 122,
+        "currentRateHz": 1.9447798595910408,
+        "meanIntervalMs": 514.1970157024793,
+        "p95IntervalMs": 529.8402,
+        "firstPtsMs": 0,
+        "lastPtsMs": 62745.375,
+        "ptsRegressions": 0
+      },
+      "appsink": {
+        "count": 122,
+        "currentRateHz": 1.9447799064774303,
+        "meanIntervalMs": 514.1970033057853,
+        "p95IntervalMs": 529.842,
+        "sync": true,
+        "maxBuffers": 16,
+        "leakyType": "none"
+      },
+      "tap": {
+        "callbacks": 121,
+        "callbackMeanMs": 0.40100247933884303,
+        "callbackMaxMs": 0.7968,
+        "blocks": 120,
+        "fullBlocks": 1,
+        "partialBlocks": 119,
+        "emittedFrames": 120,
+        "droppedFrames": 0,
+        "steadyTapEmitRateHz": 1.9218836656359612
+      },
+      "audioFrame": {
+        "countEnd": 120,
+        "countStartOfSteadyWindow": 15,
+        "steadyCountDelta": 105,
+        "steadyWindowSeconds": 54.63390000000596,
+        "steadyRateHz": 1.9218836656359612,
+        "lastTimestampMs": 61700
+      },
+      "queueLevel": {
+        "buffersEnd": 39,
+        "timeMsEnd": 1018.770833,
+        "buffersOverSteadyWindow": {
+          "min": 38,
+          "mean": 38.96363636363636,
+          "p95": 39,
+          "max": 39
+        },
+        "timeMsOverSteadyWindow": {
+          "min": 992.645833,
+          "mean": 1017.8257575818185,
+          "p95": 1018.791667,
+          "max": 1018.791667
+        }
+      },
+      "timelineLagMsOverSteadyWindow": {
+        "min": 498,
+        "mean": 785.6181818181818,
+        "p95": 1005,
+        "max": 1024
+      },
+      "lastFrameAgeMsOverSteadyWindow": {
+        "min": 2.2000000029802322,
+        "mean": 277.22727272754366,
+        "p95": 501.8999999910593,
+        "max": 515.5
+      },
+      "jsHeapBytesOverSteadyWindow": {
+        "min": 29061813,
+        "mean": 29480648.581818182,
+        "p95": 29901793,
+        "max": 29941505
+      },
+      "memory": {
+        "samples": 83,
+        "workingSetBytes": {
+          "min": 55996416,
+          "mean": 78918322.89156626,
+          "p95": 80834560,
+          "max": 80863232
+        },
+        "privateBytes": {
+          "min": 19963904,
+          "mean": 33158797.879518073,
+          "p95": 34582528,
+          "max": 34643968
+        },
+        "workingSetStartBytes": 55996416,
+        "workingSetEndBytes": 71557120,
+        "privateStartBytes": 19963904,
+        "privateEndBytes": 26169344
+      },
+      "pause": {
+        "running": false,
+        "framesBefore": 120,
+        "framesAfter": 120,
+        "framesDelta": 0
+      },
+      "resume": {
+        "running": true,
+        "framesDelta": 8,
+        "seconds": 4.04879999999702,
+        "rateHz": 1.975894092078119
+      },
+      "seek": {
+        "targetMs": 30000,
+        "positionsMs": [
+          30810,
+          31800,
+          32830,
+          33840,
+          34850
+        ],
+        "firstPositionMs": 30810,
+        "lastPositionMs": 34850,
+        "audioFrameCountDelta": 8
+      },
+      "stop": {
+        "running": false,
+        "ended": false,
+        "error": null
+      },
+      "error": null,
+      "durationMs": 328437
+    }
+  ],
+  "eos": [
+    {
+      "name": "A-wav-eos",
+      "label": "A",
+      "samples": 11,
+      "finalRunning": false,
+      "finalEnded": true,
+      "finalPositionMs": 10000,
+      "audioFrames": 42,
+      "tapEmittedFrames": null,
+      "tapDroppedFrames": null,
+      "queueOverrunEvents": null,
+      "queue": null,
+      "error": null,
+      "stopRunning": false
+    },
+    {
+      "name": "B-wav-eos",
+      "label": "B",
+      "samples": 11,
+      "finalRunning": false,
+      "finalEnded": true,
+      "finalPositionMs": 10000,
+      "audioFrames": 69,
+      "tapEmittedFrames": null,
+      "tapDroppedFrames": null,
+      "queueOverrunEvents": null,
+      "queue": null,
+      "error": null,
+      "stopRunning": false
+    }
+  ]
+}

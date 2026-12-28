@@ -10,6 +10,7 @@ pub mod dsp;
 pub mod emitter;
 pub mod gst_pipeline;
 pub mod gst_tap;
+pub mod visual_stream_diag;
 pub mod library_scan;
 pub mod library_store;
 pub mod metadata_reader;
@@ -141,6 +142,14 @@ async fn stop_track(app: tauri::AppHandle) -> Result<PlaybackStatus, String> {
 #[tauri::command]
 fn track_status(app: tauri::AppHandle) -> Result<PlaybackStatus, String> {
     Ok(app.state::<PlaybackService>().status())
+}
+
+/// Diagnostic-only, read-only snapshot of the GStreamer visual branch.
+#[tauri::command]
+fn visual_stream_diag(
+    app: tauri::AppHandle,
+) -> Result<gst_pipeline::VisualStreamSnapshot, String> {
+    app.state::<PlaybackService>().visual_stream_diag()
 }
 
 /// Opens the native folder picker; the user may select several folders at once.
@@ -1689,6 +1698,7 @@ pub fn run() {
             set_volume,
             stop_track,
             track_status,
+            visual_stream_diag,
             pick_music_folders,
             library_get,
             library_set_track_duration,

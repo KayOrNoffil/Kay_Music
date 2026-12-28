@@ -19,6 +19,7 @@ import {
   selectCreativePreset,
   type CreativePaletteSource,
   type CreativePaletteMode,
+  type KineticEngineId,
   type CreativeSettings,
 } from "./creative-settings.ts";
 
@@ -46,6 +47,11 @@ const SOURCE_LABELS: Record<CreativePaletteSource, string> = {
   album: "ЦВЕТ ОБЛОЖКИ",
   fallback: "FALLBACK ПАЛИТРЫ",
   pinned: "ЦВЕТ ЗАКРЕПЛЁН",
+};
+
+const KINETIC_ENGINE_LABELS: Record<KineticEngineId, string> = {
+  v1: "V1 · CLASSIC",
+  v2: "V2.0 · REFERENCE",
 };
 
 export function CreativeWorkspace({
@@ -187,6 +193,49 @@ export function CreativeWorkspace({
             })}
           </div>
           <p className="creative-section-copy">{preset.description}</p>
+        </section>
+
+        <section
+          className="creative-section"
+          aria-labelledby="creative-engine-title"
+        >
+          <div className="creative-section-head">
+            <h3 id="creative-engine-title" className="creative-section-title">
+              Движок
+            </h3>
+            <span className="creative-section-note">KINETIC</span>
+          </div>
+
+          <div
+            className="creative-palette-modes"
+            role="group"
+            aria-label="Движок KINETIC"
+          >
+            {(["v1", "v2"] as const).map((engine) => {
+              const selected = settings.kineticEngine === engine;
+              return (
+                <button
+                  key={engine}
+                  type="button"
+                  className={
+                    selected
+                      ? "creative-palette-mode active"
+                      : "creative-palette-mode"
+                  }
+                  aria-pressed={selected}
+                  onClick={() => update({ kineticEngine: engine })}
+                >
+                  {KINETIC_ENGINE_LABELS[engine]}
+                </button>
+              );
+            })}
+          </div>
+
+          <p className="creative-section-copy">
+            {settings.kineticEngine === "v2"
+              ? "V2.0 — 38 композиций, 22 перехода и независимые камеры из эталонного движка. Плеер и текст остаются общими с KAY."
+              : "V1 — исходный движок KAY. Доступен без перезапуска и без изменения воспроизведения."}
+          </p>
         </section>
 
         <section

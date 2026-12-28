@@ -591,6 +591,126 @@ test("diagnostics report the timing mode explicitly", () => {
   assert.equal(plain.getDebugState().wordMode, "SEQUENTIAL");
 });
 
+// ---------------------------------------------------------------------------
+// 7. Smooth audio clock (Claude Code kinetic-smooth-clock patch)
+// ---------------------------------------------------------------------------
+
+const audioFrame = (timestampMs) => ({
+  sequence: Math.round(timestampMs / 33),
+  timestampMs,
+  rms: 0.3,
+  peak: 0.5,
+  low: 0.3,
+  mid: 0.3,
+  high: 0.3,
+  source: "LIVE",
+});
+
+test("audio frames are interpolated between 30 Hz updates", () => {
+  const controller = makeController();
+  fakeNow = 300;
+  controller.updatePlayback({ positionMs: 300, playing: true });
+  controller.updateAudio(audioFrame(300));
+  // No new audio frame at 420 ms: word 2 (350 ms) must already be active.
+  fakeNow = 420;
+  const state = controller.tick(420, measureText);
+  assert.equal(state.activeWordIndex, 1);
+});
+
+test("audio interpolation is capped at 100 ms", () => {
+  const controller = makeController();
+  fakeNow = 0;
+  controller.updatePlayback({ positionMs: 0, playing: true });
+  controller.updateAudio(audioFrame(0));
+  fakeNow = 5000;
+  const state = controller.tick(5000, measureText);
+  assert.equal(state.activeWordIndex, 0);
+});
+
+test("audio-status cannot overwrite fresh audio frames", () => {
+  const controller = makeController();
+  fakeNow = 1000;
+  controller.updatePlayback({ positionMs: 300, playing: true });
+  controller.updateAudio(audioFrame(300));
+  fakeNow = 1100;
+  // A stale status reports 700 ms, within the 1000 ms seek threshold.
+  controller.updatePlayback({ positionMs: 700, playing: true });
+  const state = controller.tick(1100, measureText);
+  assert.equal(state.activeWordIndex, 1, "fresh audio position 400 ms must win over status 700 ms");
+});
+
+test("audio-status takes over after audio frames go stale", () => {
+  const controller = makeController();
+  fakeNow = 1000;
+  controller.updatePlayback({ positionMs: 300, playing: true });
+  controller.updateAudio(audioFrame(300));
+  fakeNow = 1300;
+  controller.updatePlayback({ positionMs: 700, playing: true });
+  const state = controller.tick(1300, measureText);
+  assert.equal(state.activeWordIndex, 2, "position 700 ms must be used after 250 ms without frames");
+});
+
+test("large audio-status corrections still re-anchor fresh frames", () => {
+  const controller = makeController();
+  fakeNow = 1000;
+  controller.updatePlayback({ positionMs: 300, playing: true });
+  controller.updateAudio(audioFrame(300));
+  fakeNow = 1010;
+  // > 1000 ms correction is treated like a long seek.
+  controller.updatePlayback({ positionMs: 1500, playing: true });
+  const state = controller.tick(1010, measureText);
+  assert.equal(state.activeWordIndex, 3);
+});
+
+test("explicit seek clears the interpolation anchor", () => {
+  const controller = makeController();
+  fakeNow = 1000;
+  controller.updatePlayback({ positionMs: 600, playing: true });
+  controller.updateAudio(audioFrame(600));
+  fakeNow = 1010;
+  controller.seek(1500);
+  controller.updatePlayback({ positionMs: 1500, playing: true });
+  fakeNow = 1020;
+  const state = controller.tick(1020, measureText);
+  assert.equal(state.activeWordIndex, 3);
+});
+
+test("pause freezes the audio clock and resume waits for a new frame", () => {
+  const controller = makeController();
+  fakeNow = 1000;
+  controller.updatePlayback({ positionMs: 600, playing: true });
+  controller.updateAudio(audioFrame(600));
+  fakeNow = 1100;
+  controller.updatePlayback({ playing: false, positionMs: 600 });
+  const paused = controller.tick(1100, measureText);
+  assert.equal(paused.activeWordIndex, 1, "pause must not add interpolation time");
+  fakeNow = 2000;
+  controller.updatePlayback({ playing: true, positionMs: 600 });
+  const resumed = controller.tick(2000, measureText);
+  assert.equal(resumed.activeWordIndex, 1, "resume must not jump to 700 ms from the old anchor");
+});
+
+test("track change clears the interpolation anchor", () => {
+  const controller = makeController();
+  fakeNow = 1000;
+  controller.updatePlayback({ positionMs: 600, playing: true });
+  controller.updateAudio(audioFrame(600));
+  fakeNow = 1100;
+  controller.updateTrack({
+    source: "LIVE",
+    timeline: timelineFromDisplay(),
+    activeIndex: 0,
+    plainText: "And I wonder if you know",
+    state: "FOUND",
+    trackName: "Other Word Sync",
+    artistName: "K28",
+    albumName: "",
+    durationMs: 30000,
+  });
+  controller.updatePlayback({ positionMs: 600, playing: true });
+  assert.equal(controller.getDebugState().audioClockMs, 600);
+});
+
 test.after(() => {
   globalThis.performance = originalPerformance;
 });

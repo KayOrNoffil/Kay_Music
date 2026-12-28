@@ -59,6 +59,9 @@ pub struct TapMetrics {
     pub dropped_frames: u64,
     pub first_frame_sequence: Option<u64>,
     pub last_frame_sequence: Option<u64>,
+    pub callback_count: u64,
+    pub callback_total_ms: f64,
+    pub callback_max_ms: f64,
 }
 
 /// State shared between appsink callback and main thread
@@ -73,6 +76,9 @@ pub struct GstTapState {
     dropped_frames: u64,
     first_frame_sequence: Option<u64>,
     last_frame_sequence: Option<u64>,
+    callback_count: u64,
+    callback_total_ms: f64,
+    callback_max_ms: f64,
     load_id: u64,
     track_path: Option<String>,
 }
@@ -103,6 +109,9 @@ impl GstTapState {
             dropped_frames: 0,
             first_frame_sequence: None,
             last_frame_sequence: None,
+            callback_count: 0,
+            callback_total_ms: 0.0,
+            callback_max_ms: 0.0,
             load_id,
             track_path,
         })
@@ -177,6 +186,7 @@ impl GstTap {
 
         let callbacks = AppSinkCallbacks::builder()
             .new_sample(move |appsink| {
+                let callback_started = Instant::now();
                 let mut guard = match state.lock() {
                     Ok(g) => g,
                     Err(_) => return Err(gst::FlowError::Error),
@@ -198,6 +208,11 @@ impl GstTap {
                     guard.set_fatal_error(e.to_string());
                     return Err(gst::FlowError::Error);
                 }
+
+                let callback_ms = callback_started.elapsed().as_secs_f64() * 1000.0;
+                guard.callback_count = guard.callback_count.saturating_add(1);
+                guard.callback_total_ms += callback_ms;
+                guard.callback_max_ms = guard.callback_max_ms.max(callback_ms);
 
                 Ok(gst::FlowSuccess::Ok)
             })
@@ -364,6 +379,9 @@ impl GstTap {
             dropped_frames: guard.dropped_frames,
             first_frame_sequence: guard.first_frame_sequence,
             last_frame_sequence: guard.last_frame_sequence,
+            callback_count: guard.callback_count,
+            callback_total_ms: guard.callback_total_ms,
+            callback_max_ms: guard.callback_max_ms,
         }
     }
 

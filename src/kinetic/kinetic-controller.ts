@@ -123,6 +123,8 @@ export class KineticController {
   // Authoritative audio clock (ms) from the latest AudioFrame. Used for the
   // word-level timeline of line-synced lyrics; null until the first frame.
   private audioPositionMs: number | null = null;
+  // performance.now() of the last AudioFrame; used to interpolate between frames.
+  private audioFrameAtMs: number | null = null;
   // Cached per-line word timeline: rebuilt only when the line changes.
   private wordTimelineKey = "";
   private wordTimeline: WordTimeline | null = null;
@@ -291,6 +293,7 @@ export class KineticController {
     this.clock.reset();
     this.audio.reset();
     this.audioPositionMs = null;
+    this.audioFrameAtMs = null;
     this.wordTimelineKey = "";
     this.wordTimeline = null;
     this.cameraDirector.reset();
@@ -323,6 +326,7 @@ export class KineticController {
     });
     this.lastPositionMs = positionMs;
     this.audioPositionMs = positionMs;
+    this.audioFrameAtMs = null;
     this.clock.reset();
     this.lineAnimationStartMs = -10000;
     this.cameraDirector.reanchor();
@@ -336,6 +340,11 @@ export class KineticController {
     const wasPlaying = this.playback.playing;
     if (patch.playing !== undefined) {
       this.clock.setPlaying(patch.playing);
+      if (patch.playing !== wasPlaying) {
+        // Pause/resume must not extend the interpolation base from the old
+        // audio frame; wait for the next frame after playback restarts.
+        this.audioFrameAtMs = null;
+      }
       if (patch.playing && !wasPlaying) {
         this.pendingReanchor = true;
         // Resume from a stable pose: no accumulated velocity jump.
@@ -378,7 +387,15 @@ export class KineticController {
         });
       }
       this.lastPositionMs = patch.positionMs;
-      this.audioPositionMs = patch.positionMs;
+      // Status events use a slightly different clock than AudioFrames. While
+      // frames are fresh they own the word clock, otherwise words jitter.
+      const framesFresh =
+        this.audioFrameAtMs !== null &&
+        performance.now() - this.audioFrameAtMs < 250;
+      if (!framesFresh || diff > 1000) {
+        this.audioPositionMs = patch.positionMs;
+        this.audioFrameAtMs = null;
+      }
     }
     this.playback = { ...this.playback, ...patch };
   }
@@ -418,6 +435,7 @@ export class KineticController {
       }
       this.lastAudioClockValue = frame.timestampMs;
       this.audioPositionMs = frame.timestampMs;
+      this.audioFrameAtMs = performance.now();
       this.lastPositionMs = frame.timestampMs;
     }
   }
@@ -801,7 +819,7 @@ export class KineticController {
     const elapsedMs = Math.max(
       0,
       audioDriven
-        ? (this.audioPositionMs as number) - (lineStartAbs as number)
+        ? this.smoothAudioPositionMs() - (lineStartAbs as number)
         : motionClock.animationMs - this.lineAnimationStartMs,
     );
 
@@ -875,6 +893,15 @@ export class KineticController {
       this.diagWordFrameSig = sig;
     }
     this.diagWordFrameLastElapsed = elapsedMs;
+  }
+
+  // AudioFrames arrive at about 30 Hz; advance the position on every rendered
+  // frame. Capped so a stalled source cannot run ahead.
+  private smoothAudioPositionMs(): number {
+    const position = this.audioPositionMs as number;
+    if (!this.playback.playing || this.audioFrameAtMs === null) return position;
+    const sinceFrame = performance.now() - this.audioFrameAtMs;
+    return position + Math.min(100, Math.max(0, sinceFrame));
   }
 
   /**
