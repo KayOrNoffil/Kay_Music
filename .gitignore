@@ -27,6 +27,9 @@ dist-ssr
 src-tauri/target/
 src-tauri/gen/schemas/
 
+# Local WebView2 profile used for development launch
+.webview2-profile/
+
 # Local environment and secrets (never commit)
 .env
 .env.*
