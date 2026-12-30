@@ -11,6 +11,8 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::thread;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +27,19 @@ pub const VK_LIBRARY_METADATA_VERSION: u32 = 2;
 pub const VK_LIBRARY_PROVIDER_ID: &str = VK_PROVIDER_ID;
 const FILE_NAME: &str = "vk_library.json";
 const TEMP_NAME: &str = "vk_library.json.tmp";
+
+const STAGE_LOAD_READ: &str = "load.read";
+const STAGE_SAVE_CREATE_DIRECTORY: &str = "save.create_directory";
+const STAGE_SAVE_SERIALIZE: &str = "save.serialize";
+const STAGE_SAVE_CREATE_TEMP: &str = "save.create_temp";
+const STAGE_SAVE_WRITE_TEMP: &str = "save.write_temp";
+const STAGE_SAVE_SYNC_TEMP: &str = "save.sync_temp";
+const STAGE_SAVE_REPLACE: &str = "save.replace";
+
+/// A small, fixed number of attempts for reads and atomic saves. Never wait
+/// indefinitely on a transient Windows sharing/access-denied lock.
+const IO_RETRY_ATTEMPTS: u32 = 5;
+const IO_RETRY_BACKOFF_MS: u64 = 50;
 
 /// One persisted VK track. `id` is the stable KAY path `vk:owner_id:audio_id`;
 /// the stream URL is intentionally absent and only `can_resolve_stream`/
@@ -253,16 +268,38 @@ pub struct VkImportOutcome {
 
 #[derive(Debug)]
 pub enum VkLibraryStoreError {
-    Io(String),
-    Corrupted { path: String, error: String },
-    UnsupportedSchema { path: String, version: u32 },
-    WrongProvider { provider_id: String },
+    Io {
+        stage: &'static str,
+        os_code: Option<i32>,
+        message: String,
+    },
+    Corrupted {
+        path: String,
+        error: String,
+    },
+    UnsupportedSchema {
+        path: String,
+        version: u32,
+    },
+    WrongProvider {
+        provider_id: String,
+    },
 }
 
 impl std::fmt::Display for VkLibraryStoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Io(error) => write!(f, "VK library io error: {error}"),
+            Self::Io {
+                stage,
+                os_code,
+                message,
+            } => {
+                write!(f, "VK library io error at {stage}")?;
+                if let Some(code) = os_code {
+                    write!(f, " (os error {code})")?;
+                }
+                write!(f, ": {message}")
+            }
             Self::Corrupted { path, error } => {
                 write!(f, "corrupted VK library file {path}: {error}")
             }
@@ -317,16 +354,62 @@ pub fn library_file_path(app_data_dir: &Path) -> PathBuf {
     app_data_dir.join(FILE_NAME)
 }
 
+fn io_failure(stage: &'static str, error: std::io::Error) -> VkLibraryStoreError {
+    VkLibraryStoreError::Io {
+        stage,
+        os_code: error.raw_os_error(),
+        message: error.to_string(),
+    }
+}
+
+fn is_temporary_lock(error: &std::io::Error) -> bool {
+    match error.raw_os_error() {
+        Some(5) | Some(32) | Some(33) if cfg!(target_os = "windows") => true,
+        Some(16) if cfg!(target_family = "unix") => true,
+        _ => false,
+    }
+}
+
+fn write_temp_and_replace(
+    temp: &Path,
+    target: &Path,
+    payload: &[u8],
+) -> Result<(), (&'static str, std::io::Error)> {
+    let mut file = fs::File::create(temp).map_err(|error| (STAGE_SAVE_CREATE_TEMP, error))?;
+    file.write_all(payload)
+        .map_err(|error| (STAGE_SAVE_WRITE_TEMP, error))?;
+    file.sync_all()
+        .map_err(|error| (STAGE_SAVE_SYNC_TEMP, error))?;
+    drop(file);
+    fs::rename(temp, target).map_err(|error| (STAGE_SAVE_REPLACE, error))?;
+    Ok(())
+}
+
 /// Load persisted VK library. Missing file → empty document; corrupted file
-/// is reported and left untouched.
+/// is reported and left untouched. Transient Windows sharing/access-denied
+/// reads are retried a bounded number of times.
 pub fn load(app_data_dir: &Path) -> Result<VkLibraryDocument, VkLibraryStoreError> {
     let path = library_file_path(app_data_dir);
-    let raw = match fs::read(&path) {
-        Ok(raw) => raw,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(VkLibraryDocument::empty());
+    let mut attempt = 0;
+    let raw = loop {
+        attempt += 1;
+        match fs::read(&path) {
+            Ok(raw) => break raw,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(VkLibraryDocument::empty());
+            }
+            Err(error) => {
+                let retryable = is_temporary_lock(&error);
+                let final_attempt = attempt >= IO_RETRY_ATTEMPTS;
+                let failure = io_failure(STAGE_LOAD_READ, error);
+                if !retryable || final_attempt {
+                    return Err(failure);
+                }
+                thread::sleep(Duration::from_millis(
+                    IO_RETRY_BACKOFF_MS * u64::from(attempt),
+                ));
+            }
         }
-        Err(error) => return Err(VkLibraryStoreError::Io(error.to_string())),
     };
     let document = serde_json::from_slice::<VkLibraryDocument>(&raw).map_err(|error| {
         VkLibraryStoreError::Corrupted {
@@ -348,27 +431,36 @@ pub fn load(app_data_dir: &Path) -> Result<VkLibraryDocument, VkLibraryStoreErro
     Ok(document)
 }
 
-/// Save the VK library atomically (temp + fsync + rename).
+/// Save the VK library atomically (temp + fsync + rename), retrying a bounded
+/// number of times when Windows reports a transient sharing/access-denied lock.
 pub fn save(app_data_dir: &Path, document: &VkLibraryDocument) -> Result<(), VkLibraryStoreError> {
-    if let Err(error) = fs::create_dir_all(app_data_dir) {
-        return Err(VkLibraryStoreError::Io(error.to_string()));
-    }
-    let payload = serde_json::to_vec_pretty(document)
-        .map_err(|error| VkLibraryStoreError::Io(error.to_string()))?;
+    fs::create_dir_all(app_data_dir)
+        .map_err(|error| io_failure(STAGE_SAVE_CREATE_DIRECTORY, error))?;
+    let payload = serde_json::to_vec_pretty(document).map_err(|error| VkLibraryStoreError::Io {
+        stage: STAGE_SAVE_SERIALIZE,
+        os_code: None,
+        message: error.to_string(),
+    })?;
     let temp = app_data_dir.join(TEMP_NAME);
     let target = library_file_path(app_data_dir);
-    let write_result = (|| -> std::io::Result<()> {
-        let mut file = fs::File::create(&temp)?;
-        file.write_all(&payload)?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temp, &target)?;
-        Ok(())
-    })();
-    if write_result.is_err() {
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        let (stage, error) = match write_temp_and_replace(&temp, &target, &payload) {
+            Ok(()) => return Ok(()),
+            Err(failure) => failure,
+        };
+        let retryable = is_temporary_lock(&error);
+        let final_attempt = attempt >= IO_RETRY_ATTEMPTS;
+        let failure = io_failure(stage, error);
         let _ = fs::remove_file(&temp);
+        if !retryable || final_attempt {
+            return Err(failure);
+        }
+        thread::sleep(Duration::from_millis(
+            IO_RETRY_BACKOFF_MS * u64::from(attempt),
+        ));
     }
-    write_result.map_err(|error| VkLibraryStoreError::Io(error.to_string()))
 }
 
 /// Merge one import attempt into the persisted document. Pure function.
@@ -900,5 +992,189 @@ pub fn apply_metadata_enrichment(
             tracks,
             sync: document.sync.clone(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+        fs::remove_dir_all(&dir).ok();
+        fs::create_dir_all(&dir).unwrap_or_else(|error| panic!("mkdir {}: {error}", dir.display()));
+        dir
+    }
+
+    fn document_with_status(status: &str) -> VkLibraryDocument {
+        let mut document = VkLibraryDocument::empty();
+        document.sync.last_status = status.to_string();
+        document
+    }
+
+    #[test]
+    fn resave_replaces_document_and_cleans_temp() {
+        let dir = temp_dir("kay-vk-store-resave");
+        let first = document_with_status("first");
+        let second = document_with_status("second");
+        save(&dir, &first).expect("first save");
+        save(&dir, &second).expect("resave");
+        assert_eq!(load(&dir).expect("load"), second);
+        assert!(!dir.join(TEMP_NAME).exists());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn replace_failure_reports_stage_and_cleans_temp() {
+        let dir = temp_dir("kay-vk-store-replace-fail");
+        fs::create_dir_all(dir.join(FILE_NAME)).expect("block target");
+        let document = document_with_status("first");
+        let error = save(&dir, &document).unwrap_err();
+        match error {
+            VkLibraryStoreError::Io { stage, os_code, .. } => {
+                assert_eq!(stage, STAGE_SAVE_REPLACE);
+                assert!(os_code.is_some());
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+        assert!(!dir.join(TEMP_NAME).exists());
+        assert!(dir.join(FILE_NAME).is_dir());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn save_error_display_names_stage_and_os_code() {
+        let error = VkLibraryStoreError::Io {
+            stage: STAGE_SAVE_REPLACE,
+            os_code: Some(5),
+            message: "access denied".to_string(),
+        };
+        let text = error.to_string();
+        assert!(text.contains(STAGE_SAVE_REPLACE));
+        assert!(text.contains("os error 5"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn locked_source_uses_bounded_read_retry() {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::Storage::FileSystem::{
+            CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_WRITE, FILE_SHARE_DELETE,
+            FILE_SHARE_WRITE, OPEN_EXISTING,
+        };
+
+        let dir = temp_dir("kay-vk-store-locked-read");
+        let document = document_with_status("first");
+        save(&dir, &document).expect("seed document");
+        let target = dir.join(FILE_NAME);
+        let wide: Vec<u16> = target
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let handle = unsafe {
+            CreateFileW(
+                PCWSTR(wide.as_ptr()),
+                FILE_GENERIC_WRITE.0,
+                FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                None,
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                None,
+            )
+        }
+        .expect("open with reading excluded from sharing");
+
+        // Deny FILE_SHARE_READ: load must spend its bounded retry window and
+        // report the read stage without discarding the persisted document.
+        let started = std::time::Instant::now();
+        let error = load(&dir).unwrap_err();
+        let elapsed = started.elapsed();
+        let expected_backoff_ms: u64 = (1..IO_RETRY_ATTEMPTS)
+            .map(|attempt| u64::from(attempt) * IO_RETRY_BACKOFF_MS)
+            .sum();
+        match error {
+            VkLibraryStoreError::Io { stage, os_code, .. } => {
+                assert_eq!(stage, STAGE_LOAD_READ);
+                assert!(matches!(os_code, Some(5) | Some(32)));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+        assert!(
+            elapsed >= Duration::from_millis(expected_backoff_ms),
+            "expected bounded read retry backoff, got {elapsed:?}"
+        );
+
+        unsafe {
+            let _ = CloseHandle(handle);
+        }
+        assert_eq!(load(&dir).expect("document still readable"), document);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn locked_destination_keeps_previous_document() {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::Storage::FileSystem::{
+            CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_READ, FILE_SHARE_READ,
+            FILE_SHARE_WRITE, OPEN_EXISTING,
+        };
+
+        let dir = temp_dir("kay-vk-store-locked");
+        let first = document_with_status("first");
+        let second = document_with_status("second");
+        save(&dir, &first).expect("first save");
+
+        let target = dir.join(FILE_NAME);
+        let wide: Vec<u16> = target
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let handle = unsafe {
+            CreateFileW(
+                PCWSTR(wide.as_ptr()),
+                FILE_GENERIC_READ.0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                None,
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                None,
+            )
+        }
+        .expect("open with share flags that exclude delete");
+
+        // Deliberately deny FILE_SHARE_DELETE: MoveFileExW cannot replace the
+        // target, so save must use its bounded retry window and then fail
+        // without damaging the previous document.
+        let started = std::time::Instant::now();
+        let error = save(&dir, &second).unwrap_err();
+        let elapsed = started.elapsed();
+        let expected_backoff_ms: u64 = (1..IO_RETRY_ATTEMPTS)
+            .map(|attempt| u64::from(attempt) * IO_RETRY_BACKOFF_MS)
+            .sum();
+        match error {
+            VkLibraryStoreError::Io { stage, os_code, .. } => {
+                assert_eq!(stage, STAGE_SAVE_REPLACE);
+                assert!(matches!(os_code, Some(5) | Some(32)));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+        assert!(
+            elapsed >= Duration::from_millis(expected_backoff_ms),
+            "expected bounded retry backoff, got {elapsed:?}"
+        );
+        assert!(!dir.join(TEMP_NAME).exists());
+
+        unsafe {
+            let _ = CloseHandle(handle);
+        }
+        assert_eq!(load(&dir).expect("previous data intact"), first);
+        fs::remove_dir_all(&dir).ok();
     }
 }

@@ -194,7 +194,12 @@ test("UI/backend contracts cover metadata, artwork, playlists and confirmations"
     "utf8",
   );
   assert.match(thumb, /remoteArtworkUrl/);
-  assert.match(thumb, /resolveVkArtworkKey/);
+  assert.match(thumb, /resolveRemoteArtworkKey/);
+  assert.match(
+    thumb,
+    /remoteResolution\.url === remoteUrl/,
+    "the previous remote artwork key must be rejected after a URL change",
+  );
   assert.match(section, /VK ПЛЕЙЛИСТЫ/);
   assert.match(section, /СОЗДАТЬ ПЛЕЙЛИСТ VK/);
   assert.match(section, /ОБНОВИТЬ VK/);

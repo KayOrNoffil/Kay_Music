@@ -5,6 +5,11 @@
 
 import { SHOT_IDS, type ShotId } from "../../kinetic/shot-types.ts";
 import {
+  createDefaultKineticV2Settings,
+  sanitizeKineticV2Settings,
+  type KineticV2Settings,
+} from "../../kinetic-v2/kinetic-v2-options.ts";
+import {
   deriveAccentTokens,
   hexToRgb,
   mixHex,
@@ -61,6 +66,11 @@ export interface CreativeSettings {
   workspaceCollapsed: boolean;
   /** Independent KINETIC engine selector (V1 / V2.0). */
   kineticEngine: KineticEngineId;
+  /**
+   * V2-only controls. Kept separate from the V1 scene, atmosphere and motion
+   * fields so switching engines never overwrites the other engine's setup.
+   */
+  kineticV2: KineticV2Settings;
 }
 
 export interface CreativePresetDefinition {
@@ -213,6 +223,7 @@ export function createDefaultCreativeSettings(): CreativeSettings {
     scenePin: null,
     workspaceCollapsed: false,
     kineticEngine: "v1",
+    kineticV2: createDefaultKineticV2Settings(),
   };
 }
 
@@ -307,6 +318,14 @@ export function sanitizeCreativeSettings(input: unknown): CreativeSettings {
     : isShotId(input.scenePin)
       ? input.scenePin
       : defaults.scenePin;
+  // Before V2 had its own motion field it used the shared V1 value. Carry that
+  // effective value once when migrating an older document; after migration the
+  // two fields are independent.
+  const kineticV2 = sanitizeKineticV2Settings(
+    isRecord(input.kineticV2)
+      ? input.kineticV2
+      : { reduceMotion: input.reduceMotion === true },
+  );
 
   // If a preset that relies on album colors is restored together with a stale
   // manual/preset mode, keep the explicit palette mode the user saved.
@@ -329,6 +348,7 @@ export function sanitizeCreativeSettings(input: unknown): CreativeSettings {
     kineticEngine: isKineticEngineId(input.kineticEngine)
       ? input.kineticEngine
       : defaults.kineticEngine,
+    kineticV2,
   };
 }
 

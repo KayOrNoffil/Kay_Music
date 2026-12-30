@@ -2,14 +2,9 @@ import { memo, useEffect, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { createArtworkCache, visibleArtworkUrl } from "../../player/artwork-cache";
 import {
-  getCachedVkArtworkKey,
-  resolveVkArtworkKey,
-} from "../../player/vk-artwork";
-import {
-  getCachedSoundcloudArtworkKey,
-  isSoundcloudArtworkUrl,
-  resolveSoundcloudArtworkKey,
-} from "../../player/soundcloud-artwork";
+  getCachedRemoteArtworkKey,
+  resolveRemoteArtworkKey,
+} from "../../player/remote-artwork";
 import { MusicNoteIcon } from "../shell/icons";
 
 // Shared artwork resolution (extracted from App.tsx in D7 so Queue/Playlist
@@ -67,30 +62,25 @@ export interface ArtworkThumbProps {
 export const ArtworkThumb = memo(function ArtworkThumb(props: ArtworkThumbProps) {
   const rootRef = useRef<HTMLElement | null>(null);
   const [visible, setVisible] = useState(false);
-  const cachedRemoteKey = (url: string | null | undefined): string | null =>
-    isSoundcloudArtworkUrl(url)
-      ? getCachedSoundcloudArtworkKey(url)
-      : getCachedVkArtworkKey(url);
-  const resolveRemoteKey = (url: string): Promise<string | null> =>
-    isSoundcloudArtworkUrl(url)
-      ? resolveSoundcloudArtworkKey(url)
-      : resolveVkArtworkKey(url);
-  const [remoteKey, setRemoteKey] = useState<string | null>(() =>
-    props.artworkKey || props.fallbackArtworkKey
-      ? null
-      : cachedRemoteKey(props.remoteArtworkUrl),
-  );
+  const remoteUrl = props.remoteArtworkUrl?.trim() || null;
+  // Keep the URL beside its key: while a new track resolves, the old key must
+  // not be displayed for the new remoteArtworkUrl.
+  const [remoteResolution, setRemoteResolution] = useState<{
+    url: string;
+    key: string | null;
+  } | null>(() => {
+    if (props.artworkKey || props.fallbackArtworkKey || !remoteUrl) {
+      return null;
+    }
+    return { url: remoteUrl, key: getCachedRemoteArtworkKey(remoteUrl) };
+  });
   useEffect(() => {
-    if (
-      props.artworkKey ||
-      props.fallbackArtworkKey ||
-      !props.remoteArtworkUrl
-    ) {
+    if (props.artworkKey || props.fallbackArtworkKey || !remoteUrl) {
       return;
     }
-    const cached = cachedRemoteKey(props.remoteArtworkUrl);
+    const cached = getCachedRemoteArtworkKey(remoteUrl);
     if (cached) {
-      setRemoteKey(cached);
+      setRemoteResolution({ url: remoteUrl, key: cached });
       setVisible(true);
       return;
     }
@@ -114,20 +104,20 @@ export const ArtworkThumb = memo(function ArtworkThumb(props: ArtworkThumbProps)
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [props.artworkKey, props.fallbackArtworkKey, props.remoteArtworkUrl]);
+  }, [props.artworkKey, props.fallbackArtworkKey, remoteUrl]);
   useEffect(() => {
     if (
       !visible ||
       props.artworkKey ||
       props.fallbackArtworkKey ||
-      !props.remoteArtworkUrl
+      !remoteUrl
     ) {
       return;
     }
     let disposed = false;
-    void resolveRemoteKey(props.remoteArtworkUrl).then((key) => {
+    void resolveRemoteArtworkKey(remoteUrl).then((key) => {
       if (!disposed) {
-        setRemoteKey(key);
+        setRemoteResolution({ url: remoteUrl, key });
       }
     });
     return () => {
@@ -137,9 +127,15 @@ export const ArtworkThumb = memo(function ArtworkThumb(props: ArtworkThumbProps)
     visible,
     props.artworkKey,
     props.fallbackArtworkKey,
-    props.remoteArtworkUrl,
+    remoteUrl,
   ]);
-  const effectiveKey = props.artworkKey ?? remoteKey;
+  const remoteKey =
+    remoteResolution && remoteResolution.url === remoteUrl
+      ? remoteResolution.key
+      : null;
+  const effectiveKey =
+    props.artworkKey ??
+    (props.fallbackArtworkKey ? null : remoteKey);
   const src = useArtworkSrc(effectiveKey, props.fallbackArtworkKey);
   if (src) {
     return (

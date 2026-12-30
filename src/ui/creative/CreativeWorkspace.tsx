@@ -9,6 +9,13 @@ import {
 } from "../../kinetic/scene-catalog.ts";
 import { normalizeAccentHex, type ThemeName } from "../appearance.ts";
 import { CollapseIcon, StudioIcon } from "../shell/icons.tsx";
+import {
+  KINETIC_V2_CAMERAS,
+  KINETIC_V2_LAYOUTS,
+  KINETIC_V2_TRANSITIONS,
+  createDefaultKineticV2Settings,
+  type KineticV2Settings,
+} from "../../kinetic-v2/kinetic-v2-options.ts";
 import type { AlbumPalette } from "./album-palette.ts";
 import {
   CREATIVE_PRESETS,
@@ -54,6 +61,24 @@ const KINETIC_ENGINE_LABELS: Record<KineticEngineId, string> = {
   v2: "V2.0 · REFERENCE",
 };
 
+/** Engine names stay recognizable; only ambiguous values need translation. */
+const KINETIC_V2_OPTION_LABELS: Record<string, string> = {
+  mixed: "Микс · все 22 перехода",
+  auto: "Авто",
+  classic: "Classic · классическая",
+  follow: "Follow · слежение за словами",
+  stream: "Stream · потоковый проход",
+  tiktok: "TikTok · короткие удары",
+  subtle: "Subtle · мягкие движения",
+  off: "Выключена",
+};
+
+function kineticV2OptionLabel(value: string): string {
+  return (
+    KINETIC_V2_OPTION_LABELS[value] ?? value.charAt(0).toUpperCase() + value.slice(1)
+  );
+}
+
 export function CreativeWorkspace({
   settings,
   theme,
@@ -87,6 +112,34 @@ export function CreativeWorkspace({
   const update = (patch: Partial<CreativeSettings>): void => {
     onChange(sanitizeCreativeSettings({ ...settings, ...patch }));
   };
+
+  const updateKineticV2 = (patch: Partial<KineticV2Settings>): void => {
+    update({ kineticV2: { ...settings.kineticV2, ...patch } });
+  };
+
+  const v2Defaults = useMemo(createDefaultKineticV2Settings, []);
+  const v2IsDefault =
+    settings.kineticV2.transition === v2Defaults.transition &&
+    settings.kineticV2.layout === v2Defaults.layout &&
+    settings.kineticV2.camera === v2Defaults.camera &&
+    Math.abs(settings.kineticV2.chaos - v2Defaults.chaos) < 0.001 &&
+    Math.abs(settings.kineticV2.react - v2Defaults.react) < 0.001 &&
+    settings.kineticV2.carry === v2Defaults.carry &&
+    settings.kineticV2.reduceMotion === v2Defaults.reduceMotion &&
+    settings.kineticV2.winterEnabled === v2Defaults.winterEnabled &&
+    Math.abs(settings.kineticV2.winterSnowfall - v2Defaults.winterSnowfall) <
+      0.001 &&
+    Math.abs(
+      settings.kineticV2.winterAccumulation - v2Defaults.winterAccumulation,
+    ) < 0.001 &&
+    Math.abs(
+      settings.kineticV2.winterCameraSensitivity -
+        v2Defaults.winterCameraSensitivity,
+    ) < 0.001 &&
+    settings.kineticV2.winterTreeVisible ===
+      v2Defaults.winterTreeVisible &&
+    Math.abs(settings.kineticV2.winterLighting - v2Defaults.winterLighting) <
+      0.001;
 
   const applyManualColor = (): void => {
     if (!normalizedDraft) {
@@ -155,7 +208,9 @@ export function CreativeWorkspace({
             <h3 id="creative-presets-title" className="creative-section-title">
               Пресеты
             </h3>
-            <span className="creative-section-note">Характер сцены</span>
+            <span className="creative-section-note">
+              {settings.kineticEngine === "v2" ? "Акцент V2.0" : "Характер сцены"}
+            </span>
           </div>
           <div className="creative-preset-grid" role="group" aria-label="Творческие пресеты">
             {CREATIVE_PRESETS.map((item) => {
@@ -174,7 +229,11 @@ export function CreativeWorkspace({
                       : "creative-preset-card"
                   }
                   aria-pressed={selected}
-                  title={item.description}
+                  title={
+                    settings.kineticEngine === "v2"
+                      ? `${item.label} — основной акцент для V2.0`
+                      : item.description
+                  }
                   onClick={() => onChange(selectCreativePreset(settings, item.id))}
                 >
                   <span
@@ -192,7 +251,11 @@ export function CreativeWorkspace({
               );
             })}
           </div>
-          <p className="creative-section-copy">{preset.description}</p>
+          <p className="creative-section-copy">
+            {settings.kineticEngine === "v2"
+              ? "В V2.0 пресет задаёт основной акцент. Фон, композицию и камеры определяют настройки движка ниже."
+              : preset.description}
+          </p>
         </section>
 
         <section
@@ -233,8 +296,8 @@ export function CreativeWorkspace({
 
           <p className="creative-section-copy">
             {settings.kineticEngine === "v2"
-              ? "V2.0 — 38 композиций, 22 перехода и независимые камеры из эталонного движка. Плеер и текст остаются общими с KAY."
-              : "V1 — исходный движок KAY. Доступен без перезапуска и без изменения воспроизведения."}
+              ? "V2.0 — 38 композиций, 22 перехода и независимые камеры. Параметры движка ниже, плеер и текст остаются общими с KAY."
+              : "V1 — исходный движок KAY. Параметры сцены и света ниже; переключение происходит без перезапуска."}
           </p>
         </section>
 
@@ -278,11 +341,13 @@ export function CreativeWorkspace({
               style={{ background: resolved.primary }}
               aria-hidden="true"
             />
-            <span
-              className="creative-color-dot secondary"
-              style={{ background: resolved.secondary }}
-              aria-hidden="true"
-            />
+            {settings.kineticEngine === "v1" ? (
+              <span
+                className="creative-color-dot secondary"
+                style={{ background: resolved.secondary }}
+                aria-hidden="true"
+              />
+            ) : null}
             <div className="creative-color-values">
               <code>{resolved.primary.toUpperCase()}</code>
               <small>
@@ -297,6 +362,9 @@ export function CreativeWorkspace({
                         ? "Палитра закреплена и не следует за треком"
                         : "Палитра следует выбранному источнику"}
               </small>
+              {settings.kineticEngine === "v2" ? (
+                <small>V2.0 применяет основной цвет как акцент</small>
+              ) : null}
             </div>
           </div>
 
@@ -370,6 +438,331 @@ export function CreativeWorkspace({
           </button>
         </section>
 
+        {settings.kineticEngine === "v2" ? (
+          <section
+            className="creative-section"
+            aria-labelledby="creative-v2-title"
+          >
+            <div className="creative-section-head">
+              <h3 id="creative-v2-title" className="creative-section-title">
+                KINETIC V2.0
+              </h3>
+              <button
+                type="button"
+                className="creative-reset-button"
+                onClick={() => updateKineticV2(v2Defaults)}
+                disabled={v2IsDefault}
+              >
+                СБРОС
+              </button>
+            </div>
+
+            <label className="creative-select-field">
+              <span>Композиция</span>
+              <select
+                aria-label="Композиция V2.0"
+                value={settings.kineticV2.layout}
+                onChange={(event) =>
+                  updateKineticV2({
+                    layout: event.target.value as KineticV2Settings["layout"],
+                  })
+                }
+              >
+                {KINETIC_V2_LAYOUTS.map((value) => (
+                  <option key={value} value={value}>
+                    {kineticV2OptionLabel(value)}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="creative-select-field">
+              <span>Переход между строками</span>
+              <select
+                aria-label="Переход между строками V2.0"
+                value={settings.kineticV2.transition}
+                onChange={(event) =>
+                  updateKineticV2({
+                    transition:
+                      event.target.value as KineticV2Settings["transition"],
+                  })
+                }
+              >
+                {KINETIC_V2_TRANSITIONS.map((value) => (
+                  <option key={value} value={value}>
+                    {kineticV2OptionLabel(value)}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="creative-select-field">
+              <span>Камера</span>
+              <select
+                aria-label="Камера V2.0"
+                value={settings.kineticV2.camera}
+                onChange={(event) =>
+                  updateKineticV2({
+                    camera: event.target.value as KineticV2Settings["camera"],
+                  })
+                }
+              >
+                {KINETIC_V2_CAMERAS.map((value) => (
+                  <option key={value} value={value}>
+                    {kineticV2OptionLabel(value)}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="creative-slider" htmlFor="creative-v2-chaos">
+              <span className="creative-slider-head">
+                <span>Хаос композиции</span>
+                <strong>{Math.round(settings.kineticV2.chaos * 100)}%</strong>
+              </span>
+              <input
+                id="creative-v2-chaos"
+                type="range"
+                aria-label="Хаос композиции V2.0"
+                min="0"
+                max="1"
+                step="0.05"
+                value={settings.kineticV2.chaos}
+                onChange={(event) =>
+                  updateKineticV2({ chaos: Number(event.target.value) })
+                }
+              />
+            </label>
+
+            <label className="creative-slider" htmlFor="creative-v2-react">
+              <span className="creative-slider-head">
+                <span>Реакция на музыку</span>
+                <strong>{Math.round(settings.kineticV2.react * 100)}%</strong>
+              </span>
+              <input
+                id="creative-v2-react"
+                type="range"
+                aria-label="Реакция на музыку V2.0"
+                min="0"
+                max="2"
+                step="0.05"
+                value={settings.kineticV2.react}
+                onChange={(event) =>
+                  updateKineticV2({ react: Number(event.target.value) })
+                }
+              />
+            </label>
+
+            <label className="creative-toggle">
+              <input
+                type="checkbox"
+                aria-label="Переносить слова между строками V2.0"
+                checked={settings.kineticV2.carry}
+                onChange={(event) =>
+                  updateKineticV2({ carry: event.target.checked })
+                }
+              />
+              <span>
+                <strong>Переносить слова между строками</strong>
+                <small>
+                  Оставшееся на экране слово перелетает на новое место, а не
+                  появляется заново
+                </small>
+              </span>
+            </label>
+
+            <label className="creative-toggle">
+              <input
+                type="checkbox"
+                aria-label="Уменьшить движение V2.0"
+                checked={settings.kineticV2.reduceMotion}
+                onChange={(event) =>
+                  updateKineticV2({ reduceMotion: event.target.checked })
+                }
+              />
+              <span>
+                <strong>Уменьшить движение V2.0</strong>
+                <small>
+                  {systemReducedMotion
+                    ? "Системное reduced motion уже активно"
+                    : "Отключает камеры и выбирает спокойные переходы fade/rise/wipe"}
+                </small>
+              </span>
+            </label>
+
+            <p className="creative-section-copy">
+              V2.0 не использует сцены, атмосферу и свечение слов V1. Эти
+              значения и настройки V1 сохраняются отдельно.
+            </p>
+          </section>
+        ) : null}
+
+        {settings.kineticEngine === "v2" ? (
+          <section
+            className="creative-section"
+            aria-labelledby="creative-winter-title"
+          >
+            <div className="creative-section-head">
+              <h3
+                id="creative-winter-title"
+                className="creative-section-title"
+              >
+                Winter Atmosphere
+              </h3>
+              <span className="creative-section-note">Сезонная сцена</span>
+            </div>
+
+            <label className="creative-toggle">
+              <input
+                type="checkbox"
+                aria-label="Enable Winter Atmosphere"
+                checked={settings.kineticV2.winterEnabled}
+                onChange={(event) =>
+                  updateKineticV2({ winterEnabled: event.target.checked })
+                }
+              />
+              <span>
+                <strong>Enable Winter Atmosphere</strong>
+                <small>
+                  Ёлка в глубине сцены, снегопад и снег на буквах. При
+                  выключении зимний слой не рисуется вовсе
+                </small>
+              </span>
+            </label>
+
+            <label
+              className="creative-slider"
+              htmlFor="creative-winter-snowfall"
+            >
+              <span className="creative-slider-head">
+                <span>Интенсивность снегопада</span>
+                <strong>
+                  {Math.round(settings.kineticV2.winterSnowfall * 100)}%
+                </strong>
+              </span>
+              <input
+                id="creative-winter-snowfall"
+                type="range"
+                aria-label="Snowfall intensity"
+                min="0"
+                max="1"
+                step="0.05"
+                value={settings.kineticV2.winterSnowfall}
+                onChange={(event) =>
+                  updateKineticV2({
+                    winterSnowfall: Number(event.target.value),
+                  })
+                }
+              />
+            </label>
+
+            <label
+              className="creative-slider"
+              htmlFor="creative-winter-accumulation"
+            >
+              <span className="creative-slider-head">
+                <span>Накопление снега на буквах</span>
+                <strong>
+                  {Math.round(settings.kineticV2.winterAccumulation * 100)}%
+                </strong>
+              </span>
+              <input
+                id="creative-winter-accumulation"
+                type="range"
+                aria-label="Snow accumulation intensity"
+                min="0"
+                max="1"
+                step="0.05"
+                value={settings.kineticV2.winterAccumulation}
+                onChange={(event) =>
+                  updateKineticV2({
+                    winterAccumulation: Number(event.target.value),
+                  })
+                }
+              />
+            </label>
+
+            <label
+              className="creative-slider"
+              htmlFor="creative-winter-camera"
+            >
+              <span className="creative-slider-head">
+                <span>Реакция снега на камеру</span>
+                <strong>
+                  {Math.round(
+                    settings.kineticV2.winterCameraSensitivity * 100,
+                  )}
+                  %
+                </strong>
+              </span>
+              <input
+                id="creative-winter-camera"
+                type="range"
+                aria-label="Camera snow reaction sensitivity"
+                min="0"
+                max="1"
+                step="0.05"
+                value={settings.kineticV2.winterCameraSensitivity}
+                onChange={(event) =>
+                  updateKineticV2({
+                    winterCameraSensitivity: Number(event.target.value),
+                  })
+                }
+              />
+            </label>
+
+            <label className="creative-toggle">
+              <input
+                type="checkbox"
+                aria-label="Christmas tree visibility"
+                checked={settings.kineticV2.winterTreeVisible}
+                onChange={(event) =>
+                  updateKineticV2({ winterTreeVisible: event.target.checked })
+                }
+              />
+              <span>
+                <strong>Видимость ёлки</strong>
+                <small>
+                  Показывать небольшую стилизованную ёлку на заднем плане
+                </small>
+              </span>
+            </label>
+
+            <label
+              className="creative-slider"
+              htmlFor="creative-winter-lighting"
+            >
+              <span className="creative-slider-head">
+                <span>Зимний свет</span>
+                <strong>
+                  {Math.round(settings.kineticV2.winterLighting * 100)}%
+                </strong>
+              </span>
+              <input
+                id="creative-winter-lighting"
+                type="range"
+                aria-label="Seasonal lighting intensity"
+                min="0"
+                max="1"
+                step="0.05"
+                value={settings.kineticV2.winterLighting}
+                onChange={(event) =>
+                  updateKineticV2({
+                    winterLighting: Number(event.target.value),
+                  })
+                }
+              />
+            </label>
+
+            <p className="creative-section-copy">
+              Снег живёт в той же сцене, что и буквы: он ложится на их
+              верхние края, а движение камеры стряхивает накопления.
+            </p>
+          </section>
+        ) : null}
+
+        {settings.kineticEngine === "v1" ? (
+          <>
         <section
           className="creative-section"
           aria-labelledby="creative-scenes-title"
@@ -521,6 +914,8 @@ export function CreativeWorkspace({
             </span>
           </label>
         </section>
+          </>
+        ) : null}
       </div>
     </aside>
   );

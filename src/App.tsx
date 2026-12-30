@@ -3145,6 +3145,7 @@ function App() {
     currentLibraryTrack?.artworkKey ?? null,
     creativeFallbackArtworkKey,
     creativeNeedsAlbumPalette,
+    currentRemoteTrack?.artworkUrl ?? null,
   );
   const kineticV2Accent = useMemo(
     () =>
@@ -6101,7 +6102,10 @@ function App() {
               <KineticV2Stage
                 controllerRef={kineticV2ControllerRef}
                 accent={kineticV2Accent}
-                reduceMotion={systemReducedMotion || creative.reduceMotion}
+                reduceMotion={
+                  systemReducedMotion || creative.kineticV2.reduceMotion
+                }
+                settings={creative.kineticV2}
                 emptyMessage={
                   lyricsView.kind === "status" ? lyricsView.detail : null
                 }
