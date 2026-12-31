@@ -1,6 +1,5 @@
 // D8 / VK artwork — Album Color selection rules, async image decoding and
-// provider routing. These use fixtures, not real VK playback; see the manual
-// verification section of checks/kinetic-v2-creative-album-color-report.md.
+// provider routing. These use fixtures, not real VK playback.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

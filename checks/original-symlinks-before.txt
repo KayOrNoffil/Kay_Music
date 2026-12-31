@@ -1,6 +1,0 @@
-./node_modules/.bin/nanoid -> ../nanoid/bin/nanoid.cjs
-./node_modules/.bin/rolldown -> ../rolldown/bin/cli.mjs
-./node_modules/.bin/tauri -> ../@tauri-apps/cli/tauri.js
-./node_modules/.bin/tsc -> ../typescript/bin/tsc
-./node_modules/.bin/tsserver -> ../typescript/bin/tsserver
-./node_modules/.bin/vite -> ../vite/bin/vite.js

@@ -315,9 +315,12 @@ test("QA-025: production and dev CSP are restrictive and allow required architec
 
   const prod = security.csp;
   assert.match(prod, /default-src 'self'/);
-  assert.match(prod, /script-src 'self'(?:;|$)/);
+  // KINETIC V2 ships its reference engine inline. Tauri must leave the
+  // script-src directive untouched so the inline engine runs, while
+  // unsafe-eval and wildcard sources stay forbidden.
+  assert.match(prod, /script-src 'self' 'unsafe-inline'(?:;|$)/);
+  assert.deepEqual(security.dangerousDisableAssetCspModification, ["script-src"]);
   assert.doesNotMatch(prod, /unsafe-eval/);
-  assert.doesNotMatch(prod, /script-src[^;]*unsafe-inline/);
   assert.doesNotMatch(prod, /\*/);
   assert.match(prod, /connect-src[^;]*ipc:/);
   assert.match(prod, /connect-src[^;]*http:\/\/ipc\.localhost/);

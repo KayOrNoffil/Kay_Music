@@ -4,8 +4,7 @@ KINETIC V2.0 in KAY is an adaptation of the "kin lir" reference visual engine.
 
 - Author: **Il-Kikkinu**
 - Source: Wallpaper Engine Workshop item **3837239839**
-- Local reference used: `checks/_kin_lir_reference/3837239839/`
-- Original archive: `kin lir.zip`
+- Original archive: `kin lir.zip` (used for study; not part of this repository)
 - Archive contents used for study: `index.html`, `project.json`, `preview.gif`
 
 ## What is reused
