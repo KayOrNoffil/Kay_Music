@@ -8,6 +8,7 @@ pub mod demo_audio;
 pub mod diagnostics;
 pub mod dsp;
 pub mod emitter;
+pub mod gstreamer_runtime;
 pub mod gst_pipeline;
 pub mod gst_tap;
 pub mod visual_stream_diag;
@@ -1599,6 +1600,7 @@ fn soundcloud_provider_from_state(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     diagnostics::init();
+    gstreamer_runtime::configure();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())

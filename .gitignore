@@ -30,6 +30,9 @@ src-tauri/gen/schemas/
 # Local WebView2 profile used for development launch
 .webview2-profile/
 
+# GStreamer runtime staged for the Windows installer by scripts/prepare-gstreamer-runtime.mjs
+src-tauri/gstreamer-runtime/
+
 # Local environment and secrets (never commit)
 .env
 .env.*
